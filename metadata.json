@@ -1,0 +1,6 @@
+{
+  "name": "Matinée Ribbon",
+  "description": "A pretty, stickery movie diary and estimator for tracking best estimated digital and VOD release dates and studio release windows.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

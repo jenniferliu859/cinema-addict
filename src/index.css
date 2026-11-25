@@ -1,0 +1,75 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #fffcfb;
+    color: #2c1a22;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    min-height: 100vh;
+    background-color: #fffcfb;
+    background-image: radial-gradient(#edd5dc 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-nums {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Tactile pastel washi tape strip effect */
+.washi-tape-pink {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(244, 182, 200, 0.58),
+    rgba(244, 182, 200, 0.58) 6px,
+    rgba(253, 226, 234, 0.72) 6px,
+    rgba(253, 226, 234, 0.72) 12px
+  );
+  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+}
+
+.washi-tape-gingham {
+  background-color: rgba(251, 213, 223, 0.62);
+  background-image:
+    linear-gradient(90deg, rgba(214, 51, 108, 0.12) 50%, transparent 50%),
+    linear-gradient(rgba(214, 51, 108, 0.12) 50%, transparent 50%);
+  background-size: 10px 10px;
+  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+}
+
+.washi-tape-butter {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(253, 230, 173, 0.65),
+    rgba(253, 230, 173, 0.65) 5px,
+    rgba(255, 246, 219, 0.78) 5px,
+    rgba(255, 246, 219, 0.78) 10px
+  );
+  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

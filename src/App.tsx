@@ -1,0 +1,866 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Cloud, Film, RefreshCw, Search, SlidersHorizontal } from 'lucide-react';
+import { AddEditMovieModal } from './components/AddEditMovieModal';
+import { CloudSyncModal } from './components/CloudSyncModal';
+import { MovieCard } from './components/MovieCard';
+import { NextUpSpotlight } from './components/NextUpSpotlight';
+import { StudioGuideView } from './components/StudioGuideView';
+import { TimelineView } from './components/TimelineView';
+import { AppView, TopBar } from './components/TopBar';
+import { SEED_MOVIES } from './data/seedMovies';
+import {
+  calculateDigitalWindow,
+  STICKER_ORDER,
+  STUDIO_PROFILES,
+} from './data/studios';
+import { BoxOfficeTier, MovieEntry, StudioKey } from './types/movie';
+
+const STORAGE_KEY = 'matinee_ribbon_movies_v1';
+const WORKSPACE_STORAGE_KEY = 'matinee_ribbon_workspace_v1';
+const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
+
+type WatchlistFilter = 'all' | 'out_now' | 'soon' | 'window_open' | 'in_theaters';
+type SortMode = 'earliest' | 'title' | 'recent';
+
+export default function App() {
+  const [workspaceKey, setWorkspaceKey] = useState<string>(() => {
+    try {
+      return localStorage.getItem(WORKSPACE_STORAGE_KEY) || 'default';
+    } catch {
+      return 'default';
+    }
+  });
+
+  const [movies, setMovies] = useState<MovieEntry[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return (parsed as MovieEntry[]).map((m) => ({
+            ...m,
+            personalTargetDate: m.personalTargetDate ?? null,
+            lastCheckedAt: m.lastCheckedAt ?? null,
+          }));
+        }
+      }
+    } catch {
+      // Fallback to seed list
+    }
+    return SEED_MOVIES;
+  });
+
+  const [cloudConfigured, setCloudConfigured] = useState(false);
+  const [cloudLoaded, setCloudLoaded] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const [refreshingIds, setRefreshingIds] = useState<Set<string>>(() => new Set());
+  const [refreshNotices, setRefreshNotices] = useState<Record<string, string>>({});
+  const [isCheckingAll, setIsCheckingAll] = useState(false);
+  const [checkAllStatus, setCheckAllStatus] = useState<string | null>(null);
+  const autoCheckedDoneRef = useRef(false);
+
+  const [activeView, setActiveView] = useState<AppView>('watchlist');
+  const [filter, setFilter] = useState<WatchlistFilter>('all');
+  const [sortMode, setSortMode] = useState<SortMode>('earliest');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [cloudModalOpen, setCloudModalOpen] = useState(false);
+  const [editingMovie, setEditingMovie] = useState<MovieEntry | null>(null);
+  const [presetValues, setPresetValues] = useState<Partial<MovieEntry> | null>(null);
+
+  const referenceDate = useMemo(() => new Date(), []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(movies));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [movies]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WORKSPACE_STORAGE_KEY, workspaceKey);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [workspaceKey]);
+
+  const persistMovieToCloud = useCallback(
+    async (movie: MovieEntry) => {
+      try {
+        const res = await fetch('/api/movies', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspace: workspaceKey, movie }),
+        });
+        if (res.ok) {
+          const data = await res.json();
+          setCloudConfigured(Boolean(data.configured));
+        }
+      } catch {
+        // Local state already saved in localStorage
+      }
+    },
+    [workspaceKey]
+  );
+
+  const deleteMovieFromCloud = useCallback(
+    async (id: string) => {
+      try {
+        const res = await fetch(
+          `/api/movies/${encodeURIComponent(id)}?workspace=${encodeURIComponent(workspaceKey)}`,
+          { method: 'DELETE' }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          setCloudConfigured(Boolean(data.configured));
+        }
+      } catch {
+        // Local state already updated
+      }
+    },
+    [workspaceKey]
+  );
+
+  const loadFromCloud = useCallback(
+    async (targetWorkspace: string, seedIfEmpty: MovieEntry[]) => {
+      setIsSyncing(true);
+      setSyncError(null);
+      try {
+        const res = await fetch(
+          `/api/movies?workspace=${encodeURIComponent(targetWorkspace)}`
+        );
+        const data = await res.json();
+        if (!res.ok) {
+          setSyncError(data.error || 'Could not reach NeonDB.');
+          return;
+        }
+        setCloudConfigured(Boolean(data.configured));
+
+        if (data.configured) {
+          const cloudMovies = Array.isArray(data.movies)
+            ? (data.movies as MovieEntry[])
+            : [];
+          if (cloudMovies.length > 0) {
+            setMovies(cloudMovies);
+          } else if (seedIfEmpty.length > 0) {
+            const pushRes = await fetch('/api/movies', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                workspace: targetWorkspace,
+                movies: seedIfEmpty,
+              }),
+            });
+            const pushData = await pushRes.json();
+            if (pushRes.ok && Array.isArray(pushData.movies)) {
+              setMovies(pushData.movies);
+            }
+          }
+        }
+      } catch {
+        setSyncError('Offline or unreachable; keeping local changes.');
+      } finally {
+        setIsSyncing(false);
+        setCloudLoaded(true);
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    void loadFromCloud(workspaceKey, movies);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [workspaceKey]);
+
+  const refreshSingleMovie = useCallback(
+    async (
+      movie: MovieEntry,
+      silentOnMissingKey = false
+    ): Promise<'confirmed' | 'updated' | 'unavailable' | 'error'> => {
+      setRefreshingIds((prev) => new Set(prev).add(movie.id));
+      try {
+        const todayIso = referenceDate.toISOString().slice(0, 10);
+        const res = await fetch('/api/lookup-movie', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ query: movie.title, currentDate: todayIso }),
+        });
+
+        const data = await res.json();
+        if (!res.ok) {
+          if (res.status === 503 && silentOnMissingKey) {
+            return 'unavailable';
+          }
+          setRefreshNotices((prev) => ({
+            ...prev,
+            [movie.id]: data.error || 'Could not check web right now.',
+          }));
+          return res.status === 503 ? 'unavailable' : 'error';
+        }
+
+        const nowIso = new Date().toISOString();
+        const foundNewConfirmation = Boolean(
+          data.confirmedDigitalDate && data.confirmedDigitalDate !== movie.confirmedDigitalDate
+        );
+
+        const nextStudioKey =
+          data.studioKey && STUDIO_PROFILES[data.studioKey as StudioKey]
+            ? (data.studioKey as StudioKey)
+            : movie.studioKey;
+
+        const updatedMovie: MovieEntry = {
+          ...movie,
+          studioKey: nextStudioKey,
+          studioLabel: data.studioLabel || movie.studioLabel,
+          theatricalDate: data.theatricalDate || movie.theatricalDate,
+          confirmedDigitalDate: data.confirmedDigitalDate ?? movie.confirmedDigitalDate,
+          customWindowMinDays:
+            typeof data.customWindowMinDays === 'number'
+              ? data.customWindowMinDays
+              : movie.customWindowMinDays,
+          customWindowMaxDays:
+            typeof data.customWindowMaxDays === 'number'
+              ? data.customWindowMaxDays
+              : movie.customWindowMaxDays,
+          boxOfficeTier: data.boxOfficeTier || movie.boxOfficeTier,
+          expectedStreamingService:
+            data.expectedStreamingService || movie.expectedStreamingService,
+          note: movie.note || data.note || '',
+          sources:
+            Array.isArray(data.sources) && data.sources.length > 0
+              ? data.sources
+              : movie.sources,
+          lastCheckedAt: nowIso,
+        };
+
+        setMovies((prev) =>
+          prev.map((m) => (m.id === movie.id ? updatedMovie : m))
+        );
+        void persistMovieToCloud(updatedMovie);
+
+        setRefreshNotices((prev) => ({
+          ...prev,
+          [movie.id]: foundNewConfirmation
+            ? `Confirmed digital date found: ${data.confirmedDigitalDate}`
+            : data.confirmedDigitalDate
+              ? `Confirmed for ${data.confirmedDigitalDate}`
+              : 'Web checked — no official date announced yet; estimate updated.',
+        }));
+
+        return foundNewConfirmation ? 'confirmed' : 'updated';
+      } catch {
+        if (!silentOnMissingKey) {
+          setRefreshNotices((prev) => ({
+            ...prev,
+            [movie.id]: 'Network error checking web.',
+          }));
+        }
+        return 'error';
+      } finally {
+        setRefreshingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(movie.id);
+          return next;
+        });
+      }
+    },
+    [referenceDate, persistMovieToCloud]
+  );
+
+  // Automatic regular background check once per 24h for stale unconfirmed movies
+  useEffect(() => {
+    if (!cloudLoaded || autoCheckedDoneRef.current) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+
+    autoCheckedDoneRef.current = true;
+    const nowMs = Date.now();
+
+    const staleMovies = movies
+      .filter((m) => {
+        if (m.watched || m.confirmedDigitalDate) return false;
+        if (!m.lastCheckedAt) return true;
+        const checkedMs = Date.parse(m.lastCheckedAt);
+        return Number.isNaN(checkedMs) || nowMs - checkedMs >= AUTO_CHECK_INTERVAL_MS;
+      })
+      .slice(0, 3);
+
+    if (staleMovies.length === 0) return;
+
+    void (async () => {
+      for (const item of staleMovies) {
+        const result = await refreshSingleMovie(item, true);
+        if (result === 'unavailable') break;
+      }
+    })();
+  }, [cloudLoaded, movies, refreshSingleMovie]);
+
+  const handleCheckAllUnconfirmed = async () => {
+    const targets = movies.filter((m) => !m.watched && !m.confirmedDigitalDate);
+    if (targets.length === 0) {
+      setCheckAllStatus('All active movies already have confirmed dates.');
+      return;
+    }
+
+    setIsCheckingAll(true);
+    let confirmedCount = 0;
+
+    for (let i = 0; i < targets.length; i += 1) {
+      setCheckAllStatus(`Checking ${i + 1} of ${targets.length}...`);
+      const res = await refreshSingleMovie(targets[i], false);
+      if (res === 'confirmed') confirmedCount += 1;
+      if (res === 'unavailable') {
+        setCheckAllStatus(
+          'Live web checks need a GEMINI_API_KEY secret configured on your server.'
+        );
+        setIsCheckingAll(false);
+        return;
+      }
+    }
+
+    setIsCheckingAll(false);
+    setCheckAllStatus(
+      confirmedCount > 0
+        ? `Checked ${targets.length} movies — found ${confirmedCount} newly confirmed date(s).`
+        : `Checked ${targets.length} movies — all estimates are up to date.`
+    );
+  };
+
+  const enrichedMovies = useMemo(() => {
+    return movies.map((movie) => ({
+      movie,
+      computed: calculateDigitalWindow(movie, referenceDate),
+    }));
+  }, [movies, referenceDate]);
+
+  const stats = useMemo(() => {
+    const active = enrichedMovies.filter((item) => !item.movie.watched);
+    return {
+      activeCount: active.length,
+      windowOpenCount: active.filter((i) => i.computed.status === 'window_open').length,
+      outNowCount: active.filter((i) => i.computed.status === 'out_now').length,
+      watchedCount: enrichedMovies.filter((i) => i.movie.watched).length,
+    };
+  }, [enrichedMovies]);
+
+  const spotlightMovie = useMemo(() => {
+    const active = enrichedMovies.filter((i) => !i.movie.watched);
+    if (active.length === 0) return null;
+
+    const pinned = active.find((i) => i.movie.pinned);
+    if (pinned) return pinned.movie;
+
+    const upcoming = active
+      .filter((i) => i.computed.daysUntilBest >= -3)
+      .sort((a, b) => a.computed.bestEstimate.getTime() - b.computed.bestEstimate.getTime());
+
+    return (upcoming[0] ?? active[0]).movie;
+  }, [enrichedMovies]);
+
+  const filteredWatchlist = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const base = enrichedMovies.filter(({ movie, computed }) => {
+      if (movie.watched) return false;
+
+      if (q) {
+        const haystack =
+          `${movie.title} ${movie.studioLabel} ${movie.genre} ${movie.expectedStreamingService}`.toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      if (filter === 'out_now') return computed.status === 'out_now';
+      if (filter === 'window_open') return computed.status === 'window_open';
+      if (filter === 'in_theaters') {
+        return (
+          computed.status === 'in_theaters' ||
+          computed.status === 'confirmed_upcoming' ||
+          computed.status === 'personal_estimate'
+        );
+      }
+      if (filter === 'soon') {
+        return computed.daysUntilBest >= -2 && computed.daysUntilBest <= 30;
+      }
+      return true;
+    });
+
+    base.sort((a, b) => {
+      if (sortMode === 'title') {
+        return a.movie.title.localeCompare(b.movie.title);
+      }
+      if (sortMode === 'recent') {
+        return b.movie.createdAt.localeCompare(a.movie.createdAt);
+      }
+      return a.computed.bestEstimate.getTime() - b.computed.bestEstimate.getTime();
+    });
+
+    return base.map((item) => item.movie);
+  }, [enrichedMovies, searchQuery, filter, sortMode]);
+
+  const watchedList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return movies
+      .filter((m) => {
+        if (!m.watched) return false;
+        if (!q) return true;
+        return `${m.title} ${m.studioLabel} ${m.genre}`.toLowerCase().includes(q);
+      })
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [movies, searchQuery]);
+
+  const handleOpenAddModal = () => {
+    setEditingMovie(null);
+    setPresetValues(null);
+    setModalOpen(true);
+  };
+
+  const handleOpenEditModal = (movie: MovieEntry) => {
+    setEditingMovie(movie);
+    setPresetValues(null);
+    setModalOpen(true);
+  };
+
+  const handleSaveMovie = (saved: MovieEntry) => {
+    setMovies((prev) => {
+      const exists = prev.some((m) => m.id === saved.id);
+      if (exists) {
+        return prev.map((m) => (m.id === saved.id ? saved : m));
+      }
+      return [saved, ...prev];
+    });
+    void persistMovieToCloud(saved);
+    setModalOpen(false);
+    setEditingMovie(null);
+    setPresetValues(null);
+  };
+
+  const handleUpdateTargetDate = (id: string, nextDate: string | null) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        updated = { ...m, personalTargetDate: nextDate };
+        return updated;
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
+  const handleToggleWatched = (id: string) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        updated = { ...m, watched: !m.watched, pinned: false };
+        return updated;
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
+  const handleTogglePinned = (id: string) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id === id) {
+          updated = { ...m, pinned: !m.pinned };
+          return updated;
+        }
+        return { ...m, pinned: false };
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
+  const handleDeleteMovie = (id: string) => {
+    setMovies((prev) => prev.filter((m) => m.id !== id));
+    void deleteMovieFromCloud(id);
+  };
+
+  const handleCycleSticker = (id: string) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        const currentIndex = STICKER_ORDER.indexOf(m.stickerId);
+        const nextSticker = STICKER_ORDER[(currentIndex + 1) % STICKER_ORDER.length];
+        updated = { ...m, stickerId: nextSticker };
+        return updated;
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
+  const handleRateMovie = (id: string, rating: number) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        updated = { ...m, rating };
+        return updated;
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
+  const handleCreateFromEstimate = (preset: {
+    studioKey: StudioKey;
+    studioLabel: string;
+    theatricalDate: string;
+    boxOfficeTier: BoxOfficeTier;
+    expectedStreamingService: string;
+  }) => {
+    setEditingMovie(null);
+    setPresetValues(preset);
+    setModalOpen(true);
+  };
+
+  const handleSyncNow = async () => {
+    setIsSyncing(true);
+    setSyncError(null);
+    try {
+      const res = await fetch('/api/movies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: workspaceKey, movies }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setSyncError(data.error || 'Sync failed.');
+        return;
+      }
+      setCloudConfigured(Boolean(data.configured));
+      if (data.configured && Array.isArray(data.movies)) {
+        setMovies(data.movies);
+      }
+    } catch {
+      setSyncError('Network error syncing with NeonDB.');
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  const handleImportMovies = (imported: MovieEntry[]) => {
+    const normalized = imported.map((m) => ({
+      ...m,
+      personalTargetDate: m.personalTargetDate ?? null,
+      lastCheckedAt: m.lastCheckedAt ?? null,
+    }));
+    setMovies(normalized);
+    if (cloudConfigured) {
+      void fetch('/api/movies', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspace: workspaceKey, movies: normalized }),
+      });
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <TopBar
+        activeView={activeView}
+        onSelectView={setActiveView}
+        onOpenAddModal={handleOpenAddModal}
+      />
+
+      <main className="flex-1 w-full max-w-[1200px] mx-auto px-4 sm:px-8 py-8">
+        {activeView === 'watchlist' && (
+          <>
+            <NextUpSpotlight
+              spotlightMovie={spotlightMovie}
+              referenceDate={referenceDate}
+              stats={stats}
+              isRefreshing={spotlightMovie ? refreshingIds.has(spotlightMovie.id) : false}
+              refreshNotice={spotlightMovie ? refreshNotices[spotlightMovie.id] ?? null : null}
+              onEditMovie={handleOpenEditModal}
+              onUpdateTargetDate={handleUpdateTargetDate}
+              onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
+              onToggleWatched={handleToggleWatched}
+              onCycleSticker={handleCycleSticker}
+              onOpenAddModal={handleOpenAddModal}
+            />
+
+            <div className="flex flex-col gap-3 mb-6">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div
+                  className="flex flex-wrap items-center gap-1 p-1 bg-[#F7ECEF] rounded-xl self-start"
+                  role="group"
+                  aria-label="Filter movies by release status"
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All Watchlist' },
+                      { id: 'out_now', label: 'Out Now' },
+                      { id: 'window_open', label: 'Window Open' },
+                      { id: 'soon', label: 'Soon (≤30d)' },
+                      { id: 'in_theaters', label: 'In Theaters' },
+                    ] as { id: WatchlistFilter; label: string }[]
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setFilter(tab.id)}
+                      className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                        filter === tab.id
+                          ? 'bg-white text-[#BE185D] shadow-xs'
+                          : 'text-[#6B4E5A] hover:text-[#2C1A22]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
+                  <div className="relative flex-1 sm:w-56">
+                    <Search
+                      className="w-4 h-4 text-[#9B7785] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="search"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Filter title, studio..."
+                      aria-label="Filter watchlist"
+                      className="w-full pl-9 pr-3 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-sm text-[#2C1A22] placeholder:text-[#A98895] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                    />
+                  </div>
+
+                  <div className="relative flex items-center">
+                    <SlidersHorizontal
+                      className="w-3.5 h-3.5 text-[#8D6876] absolute left-3 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <select
+                      value={sortMode}
+                      onChange={(e) => setSortMode(e.target.value as SortMode)}
+                      aria-label="Sort movies"
+                      className="pl-8 pr-4 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-xs font-medium text-[#4D343E] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                    >
+                      <option value="earliest">Earliest Digital Date</option>
+                      <option value="recent">Recently Added</option>
+                      <option value="title">Title (A–Z)</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCheckAllUnconfirmed()}
+                    disabled={isCheckingAll}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-xs font-medium text-[#BE185D] hover:bg-[#FFF5F8] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <RefreshCw
+                      className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin' : ''}`}
+                      aria-hidden="true"
+                    />
+                    <span>Check Confirmed Dates</span>
+                  </button>
+                </div>
+              </div>
+
+              {checkAllStatus && (
+                <p className="text-xs font-medium text-[#6B4E5A]">{checkAllStatus}</p>
+              )}
+            </div>
+
+            {filteredWatchlist.length === 0 ? (
+              <div className="bg-white border border-[#ECD6DE] rounded-2xl p-10 text-center">
+                <Film className="w-8 h-8 text-[#BE185D] mx-auto mb-3" aria-hidden="true" />
+                <h2 className="font-display text-xl font-semibold text-[#2C1A22]">
+                  No movies match this filter
+                </h2>
+                <p className="text-sm text-[#6B4E5A] mt-1 mb-5">
+                  Try clearing your search or add a new theatrical movie to estimate its VOD drop.
+                </p>
+                <div className="flex items-center justify-center gap-3">
+                  {(filter !== 'all' || searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFilter('all');
+                        setSearchQuery('');
+                      }}
+                      className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E5C9D3] text-sm font-medium text-[#4D343E] hover:bg-[#FFF5F8] transition-colors"
+                    >
+                      Reset Filters
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleOpenAddModal}
+                    className="px-4 py-2 min-h-[40px] rounded-lg bg-[#BE185D] text-white text-sm font-medium hover:bg-[#9D174D] transition-colors"
+                  >
+                    Add Movie
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {filteredWatchlist.map((movie) => (
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    referenceDate={referenceDate}
+                    isRefreshing={refreshingIds.has(movie.id)}
+                    refreshNotice={refreshNotices[movie.id] ?? null}
+                    onEdit={handleOpenEditModal}
+                    onUpdateTargetDate={handleUpdateTargetDate}
+                    onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
+                    onToggleWatched={handleToggleWatched}
+                    onTogglePinned={handleTogglePinned}
+                    onDelete={handleDeleteMovie}
+                    onCycleSticker={handleCycleSticker}
+                  />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+
+        {activeView === 'timeline' && (
+          <TimelineView
+            movies={movies}
+            referenceDate={referenceDate}
+            onEditMovie={handleOpenEditModal}
+            onCycleSticker={handleCycleSticker}
+            onOpenAddModal={handleOpenAddModal}
+          />
+        )}
+
+        {activeView === 'studios' && (
+          <StudioGuideView onCreateFromEstimate={handleCreateFromEstimate} />
+        )}
+
+        {activeView === 'watched' && (
+          <section aria-label="Watched movie diary" className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#EFE0E5] pb-5">
+              <div>
+                <span className="text-xs font-medium text-[#15803D]">Completed Archive</span>
+                <h1
+                  className="font-display text-3xl font-semibold text-[#2C1A22] mt-1"
+                  style={{ textWrap: 'balance' }}
+                >
+                  Watched Movie Diary
+                </h1>
+                <p className="text-sm text-[#6B4E5A] mt-1">
+                  Movies you&apos;ve already streamed or rented, saved with your heart ratings and notes.
+                </p>
+              </div>
+
+              <div className="relative sm:w-64">
+                <Search
+                  className="w-4 h-4 text-[#9B7785] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  aria-hidden="true"
+                />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search watched diary..."
+                  aria-label="Search watched diary"
+                  className="w-full pl-9 pr-3 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-sm text-[#2C1A22] placeholder:text-[#A98895] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                />
+              </div>
+            </div>
+
+            {watchedList.length === 0 ? (
+              <div className="bg-white border border-[#ECD6DE] rounded-2xl p-10 text-center">
+                <Film className="w-8 h-8 text-[#BE185D] mx-auto mb-3" aria-hidden="true" />
+                <h2 className="font-display text-xl font-semibold text-[#2C1A22]">
+                  Your watched diary is empty
+                </h2>
+                <p className="text-sm text-[#6B4E5A] mt-1 mb-5">
+                  Click &ldquo;Mark Watched&rdquo; on any movie in your watchlist once you&apos;ve had your watch night.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('watchlist')}
+                  className="px-4 py-2 min-h-[40px] rounded-lg bg-[#2C1A22] text-white text-sm font-medium hover:bg-[#432935] transition-colors"
+                >
+                  Back to Watchlist
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {watchedList.map((movie) => (
+                  <MovieCard
+                    key={movie.id}
+                    movie={movie}
+                    referenceDate={referenceDate}
+                    onEdit={handleOpenEditModal}
+                    onUpdateTargetDate={handleUpdateTargetDate}
+                    onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
+                    onToggleWatched={handleToggleWatched}
+                    onTogglePinned={handleTogglePinned}
+                    onDelete={handleDeleteMovie}
+                    onCycleSticker={handleCycleSticker}
+                    onRateMovie={handleRateMovie}
+                  />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+
+      <footer className="border-t border-[#EFE0E5] bg-[#FFFCFB] py-5 px-4 sm:px-8 mt-12">
+        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8D6876]">
+          <span className="font-display italic text-sm text-[#4D343E]">Matinée Ribbon</span>
+          <span>
+            Digital &amp; PVOD estimates combine live web checks with studio release window patterns.
+          </span>
+          <button
+            type="button"
+            onClick={() => setCloudModalOpen(true)}
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#BE185D] hover:underline whitespace-nowrap shrink-0"
+          >
+            <Cloud className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Cloud Sync &amp; Netlify Setup</span>
+          </button>
+        </div>
+      </footer>
+
+      <AddEditMovieModal
+        isOpen={modalOpen}
+        editingMovie={editingMovie}
+        presetValues={presetValues}
+        referenceDate={referenceDate}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingMovie(null);
+          setPresetValues(null);
+        }}
+        onSave={handleSaveMovie}
+      />
+
+      <CloudSyncModal
+        isOpen={cloudModalOpen}
+        workspaceKey={workspaceKey}
+        cloudConfigured={cloudConfigured}
+        isSyncing={isSyncing}
+        syncError={syncError}
+        movies={movies}
+        onClose={() => setCloudModalOpen(false)}
+        onChangeWorkspaceKey={setWorkspaceKey}
+        onSyncNow={handleSyncNow}
+        onImportMovies={handleImportMovies}
+      />
+    </div>
+  );
+}
