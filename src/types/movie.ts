@@ -30,7 +30,9 @@ export interface MovieEntry {
   genre: string;
   theatricalDate: string; // YYYY-MM-DD
   boxOfficeTier: BoxOfficeTier;
+  performanceSummary?: string | null; // e.g. "$120.0M gross · Hit hold"
   confirmedDigitalDate: string | null; // YYYY-MM-DD
+  webEstimatedDate?: string | null; // YYYY-MM-DD — authoritative tracker estimate
   personalTargetDate: string | null; // YYYY-MM-DD — user's own closer-to estimate
   customWindowMinDays: number | null;
   customWindowMaxDays: number | null;

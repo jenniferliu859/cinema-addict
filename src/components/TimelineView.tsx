@@ -4,6 +4,7 @@ import {
   formatMediumDate,
   formatMonthYear,
   formatShortDate,
+  PERFORMANCE_TIER_META,
 } from '../data/studios';
 import { MovieEntry } from '../types/movie';
 import { StickerBadge } from './StickerBadge';
@@ -150,7 +151,9 @@ export function TimelineView({
 
                         <div className="text-xs text-[#7A5967] font-mono-nums mt-0.5">
                           Window: {formatShortDate(computed.windowStart)} –{' '}
-                          {formatShortDate(computed.windowEnd)} ({computed.minDays}–{computed.maxDays}d)
+                          {formatShortDate(computed.windowEnd)} ({computed.minDays}–{computed.maxDays}d) ·{' '}
+                          {movie.performanceSummary ||
+                            PERFORMANCE_TIER_META[movie.boxOfficeTier].shortLabel}
                         </div>
                       </div>
                     </div>

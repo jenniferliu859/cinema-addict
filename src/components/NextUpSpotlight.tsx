@@ -16,8 +16,9 @@ import {
   formatShortDate,
   HERO_BANNER_SRC,
   parseLocalDate,
+  PERFORMANCE_TIER_META,
 } from '../data/studios';
-import { MovieEntry } from '../types/movie';
+import { BoxOfficeTier, MovieEntry } from '../types/movie';
 import { StickerBadge } from './StickerBadge';
 
 interface NextUpSpotlightProps {
@@ -33,6 +34,7 @@ interface NextUpSpotlightProps {
   refreshNotice?: string | null;
   onEditMovie: (movie: MovieEntry) => void;
   onUpdateTargetDate: (id: string, nextDate: string | null) => void;
+  onUpdatePerformance: (id: string, tier: BoxOfficeTier) => void;
   onRefreshFromWeb: (movie: MovieEntry) => void;
   onToggleWatched: (id: string) => void;
   onCycleSticker: (id: string) => void;
@@ -47,6 +49,7 @@ export function NextUpSpotlight({
   refreshNotice = null,
   onEditMovie,
   onUpdateTargetDate,
+  onUpdatePerformance,
   onRefreshFromWeb,
   onToggleWatched,
   onCycleSticker,
@@ -104,10 +107,10 @@ export function NextUpSpotlight({
                     <div>
                       <div className="text-xs text-[#8B5E6E] mb-1">
                         {computed.isConfirmed
-                          ? 'Confirmed Digital'
+                          ? 'Confirmed Global Date'
                           : computed.isPersonalEstimate
                             ? 'My Closer Target'
-                            : 'Best Est. Digital'}
+                            : 'Best Predicted Date'}
                       </div>
                       <div className="font-mono-nums text-lg font-semibold text-[#2C1A22]">
                         {formatMediumDate(computed.bestEstimate)}
@@ -145,48 +148,74 @@ export function NextUpSpotlight({
                   </div>
 
                   {adjustingDate && !computed.isConfirmed && (
-                    <div className="py-3 px-4 rounded-xl bg-[#FFF6F8] border border-[#F2D8E0] flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-medium text-[#6B4E5A] mr-1">
-                        Closer date:
-                      </span>
-                      <input
-                        type="date"
-                        value={formatIsoDate(computed.bestEstimate)}
-                        aria-label={`Closer target date for ${spotlightMovie.title}`}
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            onUpdateTargetDate(spotlightMovie.id, e.target.value);
-                          }
-                        }}
-                        className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-[#E5C9D3] bg-white text-xs font-mono-nums text-[#2C1A22] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
-                      />
-                      {[-7, -3, 3, 7].map((delta) => (
-                        <button
-                          key={delta}
-                          type="button"
-                          onClick={() =>
-                            onUpdateTargetDate(
-                              spotlightMovie.id,
-                              formatIsoDate(addDays(computed.bestEstimate, delta))
-                            )
-                          }
-                          className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-[#EED8DF] bg-white text-xs font-mono-nums font-medium text-[#4D343E] hover:border-[#BE185D] hover:text-[#BE185D] transition-colors"
-                        >
-                          {delta > 0 ? `+${delta}d` : `${delta}d`}
-                        </button>
-                      ))}
-                      {computed.isPersonalEstimate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onUpdateTargetDate(spotlightMovie.id, null);
-                            setAdjustingDate(false);
+                    <div className="py-3 px-4 rounded-xl bg-[#FFF6F8] border border-[#F2D8E0] space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-medium text-[#6B4E5A] mr-1">
+                          Closer date:
+                        </span>
+                        <input
+                          type="date"
+                          value={formatIsoDate(computed.bestEstimate)}
+                          aria-label={`Closer target date for ${spotlightMovie.title}`}
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              onUpdateTargetDate(spotlightMovie.id, e.target.value);
+                            }
                           }}
-                          className="px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-[#7A5967] hover:text-[#BE185D]"
-                        >
-                          Reset
-                        </button>
-                      )}
+                          className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-[#E5C9D3] bg-white text-xs font-mono-nums text-[#2C1A22] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                        />
+                        {[-7, -3, 3, 7].map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            onClick={() =>
+                              onUpdateTargetDate(
+                                spotlightMovie.id,
+                                formatIsoDate(addDays(computed.bestEstimate, delta))
+                              )
+                            }
+                            className="px-2.5 py-1.5 min-h-[36px] rounded-lg border border-[#EED8DF] bg-white text-xs font-mono-nums font-medium text-[#4D343E] hover:border-[#BE185D] hover:text-[#BE185D] transition-colors"
+                          >
+                            {delta > 0 ? `+${delta}d` : `${delta}d`}
+                          </button>
+                        ))}
+                        {computed.isPersonalEstimate && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateTargetDate(spotlightMovie.id, null);
+                              setAdjustingDate(false);
+                            }}
+                            className="px-2.5 py-1.5 min-h-[36px] rounded-lg text-xs font-medium text-[#7A5967] hover:text-[#BE185D]"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-dashed border-[#EED8DF]">
+                        <span className="text-xs font-medium text-[#6B4E5A] mr-1">
+                          Performance pace:
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1 p-0.5 bg-[#FAF1F4] rounded-lg">
+                          {(['indie', 'moderate', 'blockbuster'] as BoxOfficeTier[]).map(
+                            (tier) => (
+                              <button
+                                key={tier}
+                                type="button"
+                                onClick={() => onUpdatePerformance(spotlightMovie.id, tier)}
+                                className={`px-2.5 py-1 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
+                                  spotlightMovie.boxOfficeTier === tier
+                                    ? 'bg-white text-[#BE185D] shadow-xs'
+                                    : 'text-[#6B4E5A] hover:text-[#2C1A22]'
+                                }`}
+                              >
+                                {PERFORMANCE_TIER_META[tier].shortLabel}
+                              </button>
+                            )
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -202,6 +231,26 @@ export function NextUpSpotlight({
                         className="h-full bg-gradient-to-r from-[#F472B6] to-[#BE185D] rounded-full transition-all duration-300"
                         style={{ width: `${computed.progressPct}%` }}
                       />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#7B5A67] font-mono-nums mt-1.5">
+                      <span>
+                        Performance:{' '}
+                        <strong className="font-semibold text-[#4D343E]">
+                          {PERFORMANCE_TIER_META[spotlightMovie.boxOfficeTier].shortLabel}
+                        </strong>
+                        {spotlightMovie.performanceSummary
+                          ? ` · ${spotlightMovie.performanceSummary}`
+                          : ''}
+                      </span>
+                      {!computed.isConfirmed && (
+                        <button
+                          type="button"
+                          onClick={() => setAdjustingDate((prev) => !prev)}
+                          className="font-sans text-xs font-medium text-[#BE185D] hover:underline"
+                        >
+                          {adjustingDate ? 'Done' : 'Update pace'}
+                        </button>
+                      )}
                     </div>
                   </div>
 

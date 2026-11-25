@@ -13,7 +13,9 @@ export interface StoredMovie {
   genre: string;
   theatricalDate: string;
   boxOfficeTier: 'blockbuster' | 'moderate' | 'indie';
+  performanceSummary: string | null;
   confirmedDigitalDate: string | null;
+  webEstimatedDate: string | null;
   personalTargetDate: string | null;
   customWindowMinDays: number | null;
   customWindowMaxDays: number | null;
@@ -118,8 +120,17 @@ export function sanitizeMoviePayload(input: unknown): StoredMovie | null {
       ? (raw.boxOfficeTier as StoredMovie['boxOfficeTier'])
       : 'moderate';
 
+  const performanceSummary =
+    typeof raw.performanceSummary === 'string' && raw.performanceSummary.trim()
+      ? raw.performanceSummary.trim().slice(0, 180)
+      : null;
+
   const confirmedDigitalDate = isValidIsoDate(raw.confirmedDigitalDate)
     ? raw.confirmedDigitalDate
+    : null;
+
+  const webEstimatedDate = isValidIsoDate(raw.webEstimatedDate)
+    ? raw.webEstimatedDate
     : null;
 
   const personalTargetDate = isValidIsoDate(raw.personalTargetDate)
@@ -179,7 +190,7 @@ export function sanitizeMoviePayload(input: unknown): StoredMovie | null {
             typeof s.title === 'string' && s.title.trim()
               ? s.title.trim().slice(0, 140)
               : String(s.uri).slice(0, 140),
-          uri: String(s.uri).slice(0, 500),
+          uri: String(s.uri).slice(0, 1000),
         }))
     : [];
 
@@ -201,7 +212,9 @@ export function sanitizeMoviePayload(input: unknown): StoredMovie | null {
     genre,
     theatricalDate,
     boxOfficeTier,
+    performanceSummary,
     confirmedDigitalDate,
+    webEstimatedDate,
     personalTargetDate,
     customWindowMinDays,
     customWindowMaxDays,
@@ -231,7 +244,9 @@ async function ensureSchema(sql: NeonQueryFunction<false, false>): Promise<void>
           genre TEXT NOT NULL,
           theatrical_date TEXT NOT NULL,
           box_office_tier TEXT NOT NULL,
+          performance_summary TEXT,
           confirmed_digital_date TEXT,
+          web_estimated_date TEXT,
           personal_target_date TEXT,
           custom_window_min_days INTEGER,
           custom_window_max_days INTEGER,
@@ -247,6 +262,12 @@ async function ensureSchema(sql: NeonQueryFunction<false, false>): Promise<void>
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
+      `;
+      await sql`
+        ALTER TABLE movies ADD COLUMN IF NOT EXISTS performance_summary TEXT
+      `;
+      await sql`
+        ALTER TABLE movies ADD COLUMN IF NOT EXISTS web_estimated_date TEXT
       `;
       await sql`
         ALTER TABLE movies ADD COLUMN IF NOT EXISTS personal_target_date TEXT
@@ -286,7 +307,9 @@ function mapRowToMovie(row: Record<string, unknown>): StoredMovie {
     genre: String(row.genre),
     theatricalDate: String(row.theatrical_date),
     boxOfficeTier: (row.box_office_tier as StoredMovie['boxOfficeTier']) ?? 'moderate',
+    performanceSummary: row.performance_summary ? String(row.performance_summary) : null,
     confirmedDigitalDate: row.confirmed_digital_date ? String(row.confirmed_digital_date) : null,
+    webEstimatedDate: row.web_estimated_date ? String(row.web_estimated_date) : null,
     personalTargetDate: row.personal_target_date ? String(row.personal_target_date) : null,
     customWindowMinDays:
       typeof row.custom_window_min_days === 'number' ? row.custom_window_min_days : null,
@@ -321,7 +344,9 @@ export async function listMoviesFromNeon(workspaceKey: string): Promise<StoredMo
       genre,
       theatrical_date,
       box_office_tier,
+      performance_summary,
       confirmed_digital_date,
+      web_estimated_date,
       personal_target_date,
       custom_window_min_days,
       custom_window_max_days,
@@ -369,7 +394,9 @@ export async function upsertMovieInNeon(
       genre,
       theatrical_date,
       box_office_tier,
+      performance_summary,
       confirmed_digital_date,
+      web_estimated_date,
       personal_target_date,
       custom_window_min_days,
       custom_window_max_days,
@@ -394,7 +421,9 @@ export async function upsertMovieInNeon(
       ${movie.genre},
       ${movie.theatricalDate},
       ${movie.boxOfficeTier},
+      ${movie.performanceSummary},
       ${movie.confirmedDigitalDate},
+      ${movie.webEstimatedDate},
       ${movie.personalTargetDate},
       ${movie.customWindowMinDays},
       ${movie.customWindowMaxDays},
@@ -418,7 +447,9 @@ export async function upsertMovieInNeon(
       genre = EXCLUDED.genre,
       theatrical_date = EXCLUDED.theatrical_date,
       box_office_tier = EXCLUDED.box_office_tier,
+      performance_summary = EXCLUDED.performance_summary,
       confirmed_digital_date = EXCLUDED.confirmed_digital_date,
+      web_estimated_date = EXCLUDED.web_estimated_date,
       personal_target_date = EXCLUDED.personal_target_date,
       custom_window_min_days = EXCLUDED.custom_window_min_days,
       custom_window_max_days = EXCLUDED.custom_window_max_days,

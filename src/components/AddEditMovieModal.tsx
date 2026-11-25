@@ -4,6 +4,7 @@ import {
   calculateDigitalWindow,
   formatMediumDate,
   formatShortDate,
+  PERFORMANCE_TIER_META,
   STICKER_ORDER,
   STICKERS,
   STUDIO_PROFILES,
@@ -47,7 +48,9 @@ export function AddEditMovieModal({
   const [genre, setGenre] = useState('Drama');
   const [theatricalDate, setTheatricalDate] = useState('2026-11-25');
   const [boxOfficeTier, setBoxOfficeTier] = useState<BoxOfficeTier>('moderate');
+  const [performanceSummary, setPerformanceSummary] = useState('');
   const [confirmedDigitalDate, setConfirmedDigitalDate] = useState('');
+  const [webEstimatedDate, setWebEstimatedDate] = useState<string | null>(null);
   const [personalTargetDate, setPersonalTargetDate] = useState('');
   const [customMin, setCustomMin] = useState('');
   const [customMax, setCustomMax] = useState('');
@@ -69,7 +72,9 @@ export function AddEditMovieModal({
       setGenre(editingMovie.genre);
       setTheatricalDate(editingMovie.theatricalDate);
       setBoxOfficeTier(editingMovie.boxOfficeTier);
+      setPerformanceSummary(editingMovie.performanceSummary ?? '');
       setConfirmedDigitalDate(editingMovie.confirmedDigitalDate ?? '');
+      setWebEstimatedDate(editingMovie.webEstimatedDate ?? null);
       setPersonalTargetDate(editingMovie.personalTargetDate ?? '');
       setCustomMin(
         editingMovie.customWindowMinDays ? String(editingMovie.customWindowMinDays) : ''
@@ -91,7 +96,9 @@ export function AddEditMovieModal({
       setGenre(presetValues?.genre ?? 'Feature Film');
       setTheatricalDate(presetValues?.theatricalDate ?? '2026-11-25');
       setBoxOfficeTier(presetValues?.boxOfficeTier ?? 'moderate');
+      setPerformanceSummary(presetValues?.performanceSummary ?? '');
       setConfirmedDigitalDate(presetValues?.confirmedDigitalDate ?? '');
+      setWebEstimatedDate(presetValues?.webEstimatedDate ?? null);
       setPersonalTargetDate(presetValues?.personalTargetDate ?? '');
       setCustomMin('');
       setCustomMax('');
@@ -161,6 +168,7 @@ export function AddEditMovieModal({
       if (data.genre) setGenre(data.genre);
       if (data.theatricalDate) setTheatricalDate(data.theatricalDate);
       setConfirmedDigitalDate(data.confirmedDigitalDate ?? '');
+      setWebEstimatedDate(data.webEstimatedDate ?? null);
       setCustomMin(
         typeof data.customWindowMinDays === 'number'
           ? String(data.customWindowMinDays)
@@ -172,6 +180,9 @@ export function AddEditMovieModal({
           : ''
       );
       if (data.boxOfficeTier) setBoxOfficeTier(data.boxOfficeTier);
+      setPerformanceSummary(
+        typeof data.performanceSummary === 'string' ? data.performanceSummary : ''
+      );
       if (data.expectedStreamingService) {
         setExpectedStreamingService(data.expectedStreamingService);
       }
@@ -198,7 +209,9 @@ export function AddEditMovieModal({
     genre: genre.trim() || 'Feature Film',
     theatricalDate: theatricalDate || '2026-11-25',
     boxOfficeTier,
+    performanceSummary: performanceSummary.trim() || null,
     confirmedDigitalDate: confirmedDigitalDate || null,
+    webEstimatedDate: webEstimatedDate || null,
     personalTargetDate: personalTargetDate || null,
     customWindowMinDays:
       parsedMin && Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : null,
@@ -265,7 +278,7 @@ export function AddEditMovieModal({
                 htmlFor="smart-movie-lookup"
                 className="block text-xs font-semibold text-[#BE185D] mb-1.5"
               >
-                Auto-Fill Release Dates via Web Search
+                Check Release Sites (DVDReleaseDates, WhenToStream &amp; Global)
               </label>
               <div className="flex gap-2">
                 <input
@@ -426,32 +439,51 @@ export function AddEditMovieModal({
               />
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <span className="block text-xs font-medium text-[#6B4E5A] mb-1">
-                Box Office Scale
+                How It&apos;s Performing (Adjusts Expected Release Window)
               </span>
               <div className="grid grid-cols-3 gap-1 p-1 bg-[#FAF1F4] rounded-lg">
-                {(
-                  [
-                    { id: 'indie', label: 'Indie' },
-                    { id: 'moderate', label: 'Standard' },
-                    { id: 'blockbuster', label: 'Hit' },
-                  ] as { id: BoxOfficeTier; label: string }[]
-                ).map((t) => (
+                {(['indie', 'moderate', 'blockbuster'] as BoxOfficeTier[]).map((tierId) => (
                   <button
-                    key={t.id}
+                    key={tierId}
                     type="button"
-                    onClick={() => setBoxOfficeTier(t.id)}
+                    onClick={() => {
+                      setBoxOfficeTier(tierId);
+                      setWebEstimatedDate(null);
+                      setCustomMin('');
+                      setCustomMax('');
+                    }}
                     className={`py-1.5 px-2 text-xs font-medium rounded-md transition-colors ${
-                      boxOfficeTier === t.id
+                      boxOfficeTier === tierId
                         ? 'bg-white text-[#BE185D] shadow-xs'
                         : 'text-[#6B4E5A] hover:text-[#2C1A22]'
                     }`}
                   >
-                    {t.label}
+                    {PERFORMANCE_TIER_META[tierId].shortLabel}
                   </button>
                 ))}
               </div>
+              <p className="text-[11px] text-[#7A5967] mt-1">
+                {PERFORMANCE_TIER_META[boxOfficeTier].hint}
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="movie-performance-summary"
+                className="block text-xs font-medium text-[#6B4E5A] mb-1"
+              >
+                Box Office / Performance Summary
+              </label>
+              <input
+                id="movie-performance-summary"
+                type="text"
+                value={performanceSummary}
+                onChange={(e) => setPerformanceSummary(e.target.value)}
+                placeholder="e.g. $76.1M gross · Quick drop"
+                className="w-full px-3.5 py-2 min-h-[40px] rounded-lg border border-[#E5C9D3] bg-white text-sm text-[#2C1A22] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+              />
             </div>
 
             <div>
@@ -471,7 +503,7 @@ export function AddEditMovieModal({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="sm:col-span-2 grid grid-cols-2 gap-3">
               <div>
                 <label
                   htmlFor="movie-custom-min"
@@ -516,10 +548,10 @@ export function AddEditMovieModal({
             <div>
               <span className="text-xs font-medium text-[#8B5E6E]">
                 {previewComputed.isConfirmed
-                  ? 'Confirmed Drop'
+                  ? 'Confirmed Global Date'
                   : previewComputed.isPersonalEstimate
                     ? 'Your Closer Target Date'
-                    : 'Calculated Studio Estimate'}
+                    : 'Best Predicted Calculated Date'}
               </span>
               <div className="font-mono-nums text-base font-semibold text-[#BE185D]">
                 {formatMediumDate(previewComputed.bestEstimate)}

@@ -5,6 +5,7 @@ import {
   formatMediumDate,
   getWindowDayBounds,
   parseLocalDate,
+  PERFORMANCE_TIER_META,
   snapToNearestTuesday,
   STUDIO_PROFILES,
 } from '../data/studios';
@@ -16,6 +17,7 @@ interface StudioGuideViewProps {
     studioLabel: string;
     theatricalDate: string;
     boxOfficeTier: BoxOfficeTier;
+    performanceSummary?: string;
     expectedStreamingService: string;
   }) => void;
 }
@@ -104,27 +106,21 @@ export function StudioGuideView({ onCreateFromEstimate }: StudioGuideViewProps) 
 
           <div>
             <span className="block text-xs font-medium text-[#6B4E5A] mb-1.5">
-              Opening Box Office Tier
+              Box Office Performance Pace
             </span>
             <div className="grid grid-cols-3 gap-1 p-1 bg-[#FAF1F4] rounded-lg">
-              {(
-                [
-                  { id: 'indie', label: 'Indie' },
-                  { id: 'moderate', label: 'Standard' },
-                  { id: 'blockbuster', label: 'Hit ($50M+)' },
-                ] as { id: BoxOfficeTier; label: string }[]
-              ).map((tier) => (
+              {(['indie', 'moderate', 'blockbuster'] as BoxOfficeTier[]).map((tier) => (
                 <button
-                  key={tier.id}
+                  key={tier}
                   type="button"
-                  onClick={() => setBoxOfficeTier(tier.id)}
-                  className={`py-2 px-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                    boxOfficeTier === tier.id
+                  onClick={() => setBoxOfficeTier(tier)}
+                  className={`py-2 px-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap truncate ${
+                    boxOfficeTier === tier
                       ? 'bg-white text-[#BE185D] shadow-xs'
                       : 'text-[#6B4E5A] hover:text-[#2C1A22]'
                   }`}
                 >
-                  {tier.label}
+                  {PERFORMANCE_TIER_META[tier].shortLabel}
                 </button>
               ))}
             </div>
@@ -178,6 +174,7 @@ export function StudioGuideView({ onCreateFromEstimate }: StudioGuideViewProps) 
                 studioLabel: profile.shortName,
                 theatricalDate,
                 boxOfficeTier,
+                performanceSummary: PERFORMANCE_TIER_META[boxOfficeTier].shortLabel,
                 expectedStreamingService: profile.svodHome,
               })
             }

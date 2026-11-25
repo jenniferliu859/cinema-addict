@@ -19,8 +19,9 @@ import {
   formatMediumDate,
   formatShortDate,
   parseLocalDate,
+  PERFORMANCE_TIER_META,
 } from '../data/studios';
-import { MovieEntry, ReleaseStatus } from '../types/movie';
+import { BoxOfficeTier, MovieEntry, ReleaseStatus } from '../types/movie';
 import { StickerBadge } from './StickerBadge';
 
 interface MovieCardProps {
@@ -30,6 +31,7 @@ interface MovieCardProps {
   refreshNotice?: string | null;
   onEdit: (movie: MovieEntry) => void;
   onUpdateTargetDate: (id: string, nextDate: string | null) => void;
+  onUpdatePerformance: (id: string, tier: BoxOfficeTier) => void;
   onRefreshFromWeb: (movie: MovieEntry) => void;
   onToggleWatched: (id: string) => void;
   onTogglePinned: (id: string) => void;
@@ -81,6 +83,7 @@ export function MovieCard({
   refreshNotice = null,
   onEdit,
   onUpdateTargetDate,
+  onUpdatePerformance,
   onRefreshFromWeb,
   onToggleWatched,
   onTogglePinned,
@@ -93,6 +96,7 @@ export function MovieCard({
   const { textClass, barClass, Icon } = STATUS_STYLE[computed.status];
   const theatricalDateObj = parseLocalDate(movie.theatricalDate);
   const currentTargetIso = formatIsoDate(computed.bestEstimate);
+  const performanceMeta = PERFORMANCE_TIER_META[movie.boxOfficeTier];
 
   const handleNudge = (deltaDays: number) => {
     const shifted = addDays(computed.bestEstimate, deltaDays);
@@ -165,10 +169,10 @@ export function MovieCard({
             <div>
               <div className="text-[11px] font-medium text-[#8D6876]">
                 {computed.isConfirmed
-                  ? 'Confirmed Digital Date'
+                  ? 'Confirmed Global Date'
                   : computed.isPersonalEstimate
                     ? 'My Closer Target Date'
-                    : 'Best Est. Digital Date'}
+                    : 'Best Predicted Date'}
               </div>
               <div className="flex items-center gap-2">
                 <span className="font-mono-nums text-base font-semibold text-[#2C1A22]">
@@ -232,6 +236,27 @@ export function MovieCard({
                   </button>
                 ))}
               </div>
+              <div className="pt-1">
+                <div className="text-[11px] font-medium text-[#7A5967] mb-1">
+                  Performance Pace (recalculates window)
+                </div>
+                <div className="grid grid-cols-3 gap-1 p-0.5 bg-[#FAF1F4] rounded-lg">
+                  {(['indie', 'moderate', 'blockbuster'] as BoxOfficeTier[]).map((tier) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      onClick={() => onUpdatePerformance(movie.id, tier)}
+                      className={`py-1 px-1 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap truncate ${
+                        movie.boxOfficeTier === tier
+                          ? 'bg-white text-[#BE185D] shadow-xs'
+                          : 'text-[#6B4E5A] hover:text-[#2C1A22]'
+                      }`}
+                    >
+                      {PERFORMANCE_TIER_META[tier].shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
@@ -248,6 +273,21 @@ export function MovieCard({
               </span>
               <span>Streaming: {movie.expectedStreamingService}</span>
             </div>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-[#7A5967] mt-1">
+              <span className="truncate font-mono-nums">
+                Pace: <strong className="font-semibold text-[#4D343E]">{performanceMeta.shortLabel}</strong>
+                {movie.performanceSummary ? ` · ${movie.performanceSummary}` : ''}
+              </span>
+              {!movie.watched && !computed.isConfirmed && (
+                <button
+                  type="button"
+                  onClick={() => setAdjustingDate((prev) => !prev)}
+                  className="text-[11px] font-medium text-[#BE185D] hover:underline whitespace-nowrap shrink-0"
+                >
+                  {adjustingDate ? 'Hide pace' : 'Update pace'}
+                </button>
+              )}
+            </div>
           </div>
 
           {movie.note && (
@@ -263,7 +303,7 @@ export function MovieCard({
           {movie.sources && movie.sources.length > 0 && (
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#8D6876]">
               <span>Sources:</span>
-              {movie.sources.slice(0, 2).map((src) => (
+              {movie.sources.slice(0, 3).map((src) => (
                 <a
                   key={src.uri}
                   href={src.uri}

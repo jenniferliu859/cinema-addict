@@ -10,6 +10,7 @@ import { AppView, TopBar } from './components/TopBar';
 import { SEED_MOVIES } from './data/seedMovies';
 import {
   calculateDigitalWindow,
+  PERFORMANCE_TIER_META,
   STICKER_ORDER,
   STUDIO_PROFILES,
 } from './data/studios';
@@ -17,7 +18,6 @@ import { BoxOfficeTier, MovieEntry, StudioKey } from './types/movie';
 
 const STORAGE_KEY = 'matinee_ribbon_movies_v1';
 const WORKSPACE_STORAGE_KEY = 'matinee_ribbon_workspace_v1';
-const AUTO_CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 type WatchlistFilter = 'all' | 'out_now' | 'soon' | 'window_open' | 'in_theaters';
 type SortMode = 'earliest' | 'title' | 'recent';
@@ -37,11 +37,35 @@ export default function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return (parsed as MovieEntry[]).map((m) => ({
-            ...m,
-            personalTargetDate: m.personalTargetDate ?? null,
-            lastCheckedAt: m.lastCheckedAt ?? null,
-          }));
+          const seedMap = new Map(SEED_MOVIES.map((s) => [s.id, s]));
+          return (parsed as MovieEntry[]).map((m) => {
+            const freshSeed = seedMap.get(m.id);
+            const hasStaleSeedDate =
+              freshSeed &&
+              ((m.id === 'seed-practical-magic-2' && m.confirmedDigitalDate === '2026-11-03') ||
+                (m.id === 'seed-verity' && !m.confirmedDigitalDate) ||
+                (m.id === 'seed-narnia' && m.theatricalDate === '2026-11-26') ||
+                (m.id === 'seed-devil-wears-prada-2' && m.confirmedDigitalDate === '2026-07-07') ||
+                (m.id === 'seed-hunger-games-reaping' && !m.webEstimatedDate) ||
+                Boolean(freshSeed.performanceSummary && !m.performanceSummary));
+
+            if (hasStaleSeedDate && freshSeed) {
+              return {
+                ...freshSeed,
+                personalTargetDate: m.personalTargetDate ?? null,
+                watched: m.watched,
+                rating: m.rating,
+              };
+            }
+
+            return {
+              ...m,
+              performanceSummary: m.performanceSummary ?? null,
+              webEstimatedDate: m.webEstimatedDate ?? null,
+              personalTargetDate: m.personalTargetDate ?? null,
+              lastCheckedAt: m.lastCheckedAt ?? null,
+            };
+          });
         }
       }
     } catch {
@@ -60,6 +84,7 @@ export default function App() {
   const [isCheckingAll, setIsCheckingAll] = useState(false);
   const [checkAllStatus, setCheckAllStatus] = useState<string | null>(null);
   const autoCheckedDoneRef = useRef(false);
+  const checkingAllRef = useRef(false);
 
   const [activeView, setActiveView] = useState<AppView>('watchlist');
   const [filter, setFilter] = useState<WatchlistFilter>('all');
@@ -212,6 +237,7 @@ export default function App() {
           data.studioKey && STUDIO_PROFILES[data.studioKey as StudioKey]
             ? (data.studioKey as StudioKey)
             : movie.studioKey;
+        const studioChanged = nextStudioKey !== movie.studioKey;
 
         const updatedMovie: MovieEntry = {
           ...movie,
@@ -219,18 +245,35 @@ export default function App() {
           studioLabel: data.studioLabel || movie.studioLabel,
           theatricalDate: data.theatricalDate || movie.theatricalDate,
           confirmedDigitalDate: data.confirmedDigitalDate ?? movie.confirmedDigitalDate,
+          webEstimatedDate: data.confirmedDigitalDate
+            ? null
+            : (data.webEstimatedDate ?? movie.webEstimatedDate ?? null),
           customWindowMinDays:
             typeof data.customWindowMinDays === 'number'
               ? data.customWindowMinDays
-              : movie.customWindowMinDays,
+              : studioChanged
+                ? null
+                : movie.customWindowMinDays,
           customWindowMaxDays:
             typeof data.customWindowMaxDays === 'number'
               ? data.customWindowMaxDays
-              : movie.customWindowMaxDays,
+              : studioChanged
+                ? null
+                : movie.customWindowMaxDays,
           boxOfficeTier: data.boxOfficeTier || movie.boxOfficeTier,
+          performanceSummary:
+            typeof data.performanceSummary === 'string' && data.performanceSummary.trim()
+              ? data.performanceSummary.trim()
+              : (movie.performanceSummary ?? null),
           expectedStreamingService:
             data.expectedStreamingService || movie.expectedStreamingService,
-          note: movie.note || data.note || '',
+          note:
+            !movie.note ||
+            /^(Best predicted|Confirmed|Global theatrical|Theatrical date|Estimated from|Released on Digital|Opens in theaters|Cozy autumn|Amazon MGM|Holiday tentpole)/i.test(
+              movie.note.trim()
+            )
+              ? data.note || movie.note || ''
+              : movie.note,
           sources:
             Array.isArray(data.sources) && data.sources.length > 0
               ? data.sources
@@ -246,10 +289,14 @@ export default function App() {
         setRefreshNotices((prev) => ({
           ...prev,
           [movie.id]: foundNewConfirmation
-            ? `Confirmed digital date found: ${data.confirmedDigitalDate}`
+            ? `Confirmed date found: ${data.confirmedDigitalDate}`
             : data.confirmedDigitalDate
               ? `Confirmed for ${data.confirmedDigitalDate}`
-              : 'Web checked — no official date announced yet; estimate updated.',
+              : data.webEstimatedDate
+                ? `Updated via release trackers — best estimate: ${data.webEstimatedDate}`
+                : data.predictedDigitalDate
+                  ? `Checked release sites — best predicted date: ${data.predictedDigitalDate}`
+                  : 'Release sites checked — estimate updated.',
         }));
 
         return foundNewConfirmation ? 'confirmed' : 'updated';
@@ -272,62 +319,67 @@ export default function App() {
     [referenceDate, persistMovieToCloud]
   );
 
-  // Automatic regular background check once per 24h for stale unconfirmed movies
+  const runCheckAllActive = useCallback(
+    async (targetMovies: MovieEntry[], silentOnMissingKey: boolean) => {
+      if (checkingAllRef.current) return;
+
+      const targets = targetMovies
+        .filter((m) => !m.watched)
+        .sort((a, b) => Number(Boolean(a.confirmedDigitalDate)) - Number(Boolean(b.confirmedDigitalDate)));
+
+      if (targets.length === 0) {
+        if (!silentOnMissingKey) {
+          setCheckAllStatus('No active movies in your watchlist to check.');
+        }
+        return;
+      }
+
+      checkingAllRef.current = true;
+      setIsCheckingAll(true);
+      let confirmedCount = 0;
+
+      try {
+        for (let i = 0; i < targets.length; i += 1) {
+          setCheckAllStatus(`Rechecking ${i + 1} of ${targets.length}...`);
+          const res = await refreshSingleMovie(targets[i], silentOnMissingKey);
+          if (res === 'confirmed') confirmedCount += 1;
+          if (res === 'unavailable') {
+            if (!silentOnMissingKey) {
+              setCheckAllStatus('Public web lookup is temporarily unavailable; try again shortly.');
+            } else {
+              setCheckAllStatus(null);
+            }
+            return;
+          }
+          if (i + 1 < targets.length) {
+            await new Promise((r) => setTimeout(r, 300));
+          }
+        }
+
+        setCheckAllStatus(
+          confirmedCount > 0
+            ? `Checked ${targets.length} movies — found ${confirmedCount} newly confirmed date(s).`
+            : `Checked all ${targets.length} watchlist movies — estimates & performance are up to date.`
+        );
+      } finally {
+        checkingAllRef.current = false;
+        setIsCheckingAll(false);
+      }
+    },
+    [refreshSingleMovie]
+  );
+
+  // Automatically recheck all active watchlist movies on site load
   useEffect(() => {
     if (!cloudLoaded || autoCheckedDoneRef.current) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
 
     autoCheckedDoneRef.current = true;
-    const nowMs = Date.now();
-
-    const staleMovies = movies
-      .filter((m) => {
-        if (m.watched || m.confirmedDigitalDate) return false;
-        if (!m.lastCheckedAt) return true;
-        const checkedMs = Date.parse(m.lastCheckedAt);
-        return Number.isNaN(checkedMs) || nowMs - checkedMs >= AUTO_CHECK_INTERVAL_MS;
-      })
-      .slice(0, 3);
-
-    if (staleMovies.length === 0) return;
-
-    void (async () => {
-      for (const item of staleMovies) {
-        const result = await refreshSingleMovie(item, true);
-        if (result === 'unavailable') break;
-      }
-    })();
-  }, [cloudLoaded, movies, refreshSingleMovie]);
+    void runCheckAllActive(movies, true);
+  }, [cloudLoaded, movies, runCheckAllActive]);
 
   const handleCheckAllUnconfirmed = async () => {
-    const targets = movies.filter((m) => !m.watched && !m.confirmedDigitalDate);
-    if (targets.length === 0) {
-      setCheckAllStatus('All active movies already have confirmed dates.');
-      return;
-    }
-
-    setIsCheckingAll(true);
-    let confirmedCount = 0;
-
-    for (let i = 0; i < targets.length; i += 1) {
-      setCheckAllStatus(`Checking ${i + 1} of ${targets.length}...`);
-      const res = await refreshSingleMovie(targets[i], false);
-      if (res === 'confirmed') confirmedCount += 1;
-      if (res === 'unavailable') {
-        setCheckAllStatus(
-          'Live web checks need a GEMINI_API_KEY secret configured on your server.'
-        );
-        setIsCheckingAll(false);
-        return;
-      }
-    }
-
-    setIsCheckingAll(false);
-    setCheckAllStatus(
-      confirmedCount > 0
-        ? `Checked ${targets.length} movies — found ${confirmedCount} newly confirmed date(s).`
-        : `Checked ${targets.length} movies — all estimates are up to date.`
-    );
+    await runCheckAllActive(movies, false);
   };
 
   const enrichedMovies = useMemo(() => {
@@ -452,6 +504,34 @@ export default function App() {
     }
   };
 
+  const handleUpdatePerformance = (id: string, tier: BoxOfficeTier) => {
+    let updated: MovieEntry | null = null;
+    setMovies((prev) =>
+      prev.map((m) => {
+        if (m.id !== id) return m;
+        const tierLabel = PERFORMANCE_TIER_META[tier].shortLabel;
+        const grossPrefix = m.performanceSummary
+          ? m.performanceSummary.split('·')[0]?.trim() || ''
+          : '';
+        const hasGross = /\$\d/.test(grossPrefix);
+        const nextSummary = hasGross ? `${grossPrefix} · ${tierLabel}` : tierLabel;
+
+        updated = {
+          ...m,
+          boxOfficeTier: tier,
+          performanceSummary: nextSummary,
+          webEstimatedDate: null,
+          customWindowMinDays: null,
+          customWindowMaxDays: null,
+        };
+        return updated;
+      })
+    );
+    if (updated) {
+      void persistMovieToCloud(updated);
+    }
+  };
+
   const handleToggleWatched = (id: string) => {
     let updated: MovieEntry | null = null;
     setMovies((prev) =>
@@ -522,6 +602,7 @@ export default function App() {
     studioLabel: string;
     theatricalDate: string;
     boxOfficeTier: BoxOfficeTier;
+    performanceSummary?: string;
     expectedStreamingService: string;
   }) => {
     setEditingMovie(null);
@@ -557,6 +638,8 @@ export default function App() {
   const handleImportMovies = (imported: MovieEntry[]) => {
     const normalized = imported.map((m) => ({
       ...m,
+      performanceSummary: m.performanceSummary ?? null,
+      webEstimatedDate: m.webEstimatedDate ?? null,
       personalTargetDate: m.personalTargetDate ?? null,
       lastCheckedAt: m.lastCheckedAt ?? null,
     }));
@@ -589,6 +672,7 @@ export default function App() {
               refreshNotice={spotlightMovie ? refreshNotices[spotlightMovie.id] ?? null : null}
               onEditMovie={handleOpenEditModal}
               onUpdateTargetDate={handleUpdateTargetDate}
+              onUpdatePerformance={handleUpdatePerformance}
               onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
               onToggleWatched={handleToggleWatched}
               onCycleSticker={handleCycleSticker}
@@ -669,7 +753,7 @@ export default function App() {
                       className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin' : ''}`}
                       aria-hidden="true"
                     />
-                    <span>Check Confirmed Dates</span>
+                    <span>Check Release Sites</span>
                   </button>
                 </div>
               </div>
@@ -721,6 +805,7 @@ export default function App() {
                     refreshNotice={refreshNotices[movie.id] ?? null}
                     onEdit={handleOpenEditModal}
                     onUpdateTargetDate={handleUpdateTargetDate}
+                    onUpdatePerformance={handleUpdatePerformance}
                     onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
                     onToggleWatched={handleToggleWatched}
                     onTogglePinned={handleTogglePinned}
@@ -805,6 +890,7 @@ export default function App() {
                     referenceDate={referenceDate}
                     onEdit={handleOpenEditModal}
                     onUpdateTargetDate={handleUpdateTargetDate}
+                    onUpdatePerformance={handleUpdatePerformance}
                     onRefreshFromWeb={(m) => void refreshSingleMovie(m, false)}
                     onToggleWatched={handleToggleWatched}
                     onTogglePinned={handleTogglePinned}

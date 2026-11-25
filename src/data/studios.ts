@@ -233,6 +233,27 @@ export function formatMonthYear(date: Date): string {
   });
 }
 
+export const PERFORMANCE_TIER_META: Record<
+  BoxOfficeTier,
+  { label: string; shortLabel: string; hint: string }
+> = {
+  indie: {
+    label: 'Soft / Early VOD',
+    shortLabel: 'Soft / Early VOD',
+    hint: 'Underperforming or niche theatrical run — studios shorten PVOD window by ~15–20%.',
+  },
+  moderate: {
+    label: 'Steady Run',
+    shortLabel: 'Steady Run',
+    hint: 'Standard box office trajectory — follows the distributor’s normal theatrical window.',
+  },
+  blockbuster: {
+    label: 'Hit Hold',
+    shortLabel: 'Hit Hold',
+    hint: 'Strong gross & theatrical legs — distributor holds PVOD back to protect ticket sales.',
+  },
+};
+
 export function getWindowDayBounds(
   studioKey: StudioKey,
   boxOfficeTier: BoxOfficeTier,
@@ -256,10 +277,15 @@ export function getWindowDayBounds(
     };
   }
   if (boxOfficeTier === 'indie') {
-    return {
-      minDays: Math.max(14, profile.standardMinDays - 3),
-      maxDays: Math.max(21, profile.standardMaxDays - 2),
-    };
+    const minDays = Math.max(
+      14,
+      profile.standardMinDays - Math.max(3, Math.round(profile.standardMinDays * 0.18))
+    );
+    const maxDays = Math.max(
+      minDays + 6,
+      profile.standardMaxDays - Math.max(4, Math.round(profile.standardMaxDays * 0.18))
+    );
+    return { minDays, maxDays };
   }
   return {
     minDays: profile.standardMinDays,
@@ -284,18 +310,39 @@ export function calculateDigitalWindow(
   const windowStart = addDays(theatrical, minDays);
   const windowEnd = addDays(theatrical, maxDays);
   const svodEstimate = addDays(theatrical, profile.svodDays);
-  const studioBestEstimate = snapToNearestTuesday(
+  let studioBestEstimate = snapToNearestTuesday(
     addDays(theatrical, Math.round((minDays + maxDays) / 2))
   );
 
+  // If the midpoint Tuesday passed while the studio window is still open and unconfirmed,
+  // advance the predicted drop to the next upcoming Tuesday inside the active window.
+  if (
+    !movie.confirmedDigitalDate &&
+    !movie.personalTargetDate &&
+    studioBestEstimate.getTime() < today.getTime() &&
+    today.getTime() <= windowEnd.getTime()
+  ) {
+    const daysToNextTue = (2 - today.getDay() + 7) % 7;
+    const nextTue = addDays(today, daysToNextTue);
+    if (nextTue.getTime() <= addDays(windowEnd, 2).getTime()) {
+      studioBestEstimate = nextTue;
+    }
+  }
+
   const isConfirmed = Boolean(movie.confirmedDigitalDate);
   const isPersonalEstimate = !isConfirmed && Boolean(movie.personalTargetDate);
+  const hasWebEstimate =
+    !isConfirmed &&
+    !isPersonalEstimate &&
+    Boolean(movie.webEstimatedDate && /^\d{4}-\d{2}-\d{2}$/.test(movie.webEstimatedDate));
 
   const bestEstimate = movie.confirmedDigitalDate
     ? parseLocalDate(movie.confirmedDigitalDate)
     : movie.personalTargetDate
       ? parseLocalDate(movie.personalTargetDate)
-      : studioBestEstimate;
+      : hasWebEstimate && movie.webEstimatedDate
+        ? parseLocalDate(movie.webEstimatedDate)
+        : studioBestEstimate;
 
   const daysSinceTheatrical = diffCalendarDays(today, theatrical);
   const daysUntilBest = diffCalendarDays(bestEstimate, today);

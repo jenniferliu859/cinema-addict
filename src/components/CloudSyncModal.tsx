@@ -200,9 +200,7 @@ export function CloudSyncModal({
               <li>
                 In Netlify Site configuration → Environment variables, add{' '}
                 <span className="font-mono-nums text-[#2C1A22]">DATABASE_URL</span>{' '}
-                (your NeonDB connection string) and{' '}
-                <span className="font-mono-nums text-[#2C1A22]">GEMINI_API_KEY</span>{' '}
-                (for web-search movie date lookups).
+                (your NeonDB connection string). Web movie date lookups run directly against public sources with no AI API key needed.
               </li>
               <li>
                 Deploy — the Netlify Functions under{' '}
