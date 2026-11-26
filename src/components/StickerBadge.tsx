@@ -6,16 +6,17 @@ import { StickerId } from '../types/movie';
 interface StickerBadgeProps {
   stickerId: StickerId;
   rotation?: number;
-  size?: 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg';
   interactive?: boolean;
   onClick?: () => void;
   title?: string;
 }
 
-const SIZE_CLASSES: Record<'sm' | 'md' | 'lg', string> = {
-  sm: 'w-14 h-14',
-  md: 'w-20 h-20',
-  lg: 'w-24 h-24',
+const SIZE_CLASSES: Record<'xs' | 'sm' | 'md' | 'lg', string> = {
+  xs: 'w-11 h-11',
+  sm: 'w-15 h-15',
+  md: 'w-21 h-21',
+  lg: 'w-26 h-26',
 };
 
 export function StickerBadge({
@@ -32,18 +33,20 @@ export function StickerBadge({
   const content = (
     <div
       className={`relative ${SIZE_CLASSES[size]} select-none transition-transform duration-200 ease-out ${
-        interactive ? 'hover:scale-110 cursor-pointer active:scale-95' : ''
+        interactive ? 'hover:scale-110 hover:-rotate-3 cursor-pointer active:scale-95' : ''
       }`}
       style={{ transform: `rotate(${rotation}deg)` }}
     >
       {!imgError ? (
-        <img
-          src={meta.src}
-          alt={meta.label}
-          referrerPolicy="no-referrer"
-          onError={() => setImgError(true)}
-          className="w-full h-full object-contain mix-blend-multiply drop-shadow-[0_4px_6px_rgba(92,42,62,0.14)]"
-        />
+        <div className="w-full h-full rounded-[20px] bg-white/95 p-1 ring-2 ring-white shadow-[0_6px_14px_rgba(219,39,119,0.16),0_2px_4px_rgba(92,42,62,0.08)] flex items-center justify-center">
+          <img
+            src={meta.src}
+            alt={meta.label}
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-contain mix-blend-multiply rounded-2xl"
+          />
+        </div>
       ) : (
         <div
           className="w-full h-full rounded-2xl border-2 border-white shadow-sm flex flex-col items-center justify-center p-1"
@@ -65,7 +68,7 @@ export function StickerBadge({
         onClick={onClick}
         title={title ?? `Sticker: ${meta.label} (click to swap)`}
         aria-label={`Swap sticker, currently ${meta.label}`}
-        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BE185D] rounded-xl"
+        className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#DB2777] rounded-2xl"
       >
         {content}
       </button>

@@ -55,10 +55,10 @@ export function StudioGuideView({ onCreateFromEstimate }: StudioGuideViewProps) 
       </div>
 
       {/* Interactive Calculator */}
-      <div className="relative bg-white border border-[#ECD6DE] rounded-2xl p-6 sm:p-8 shadow-[0_8px_24px_rgba(104,45,69,0.05)]">
+      <div className="relative bg-gradient-to-b from-[#FFF9FB] to-white border border-[#F3CFE0] journal-card rounded-3xl p-6 sm:p-8">
         <span
           aria-hidden="true"
-          className="washi-tape-butter hidden sm:block absolute -top-2.5 right-8 w-20 h-5 rotate-2 rounded-[2px] pointer-events-none"
+          className="washi-tape-polka hidden sm:block absolute -top-2.5 right-8 w-20 h-5 rotate-2 rounded-[2px] pointer-events-none"
         />
 
         <div className="flex items-center gap-2 text-sm font-semibold text-[#2C1A22] mb-5">
@@ -187,8 +187,8 @@ export function StudioGuideView({ onCreateFromEstimate }: StudioGuideViewProps) 
       </div>
 
       {/* Reference Table */}
-      <div className="bg-white border border-[#ECD6DE] rounded-2xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#F3E4E9]">
+      <div className="bg-white border border-[#F3CFE0] journal-card rounded-3xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#F6DCE8] bg-[#FFF9FB]">
           <h2 className="font-display text-xl font-semibold text-[#2C1A22]">
             Major Studio Release Window Patterns
           </h2>

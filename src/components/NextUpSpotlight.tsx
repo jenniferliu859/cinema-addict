@@ -64,14 +64,14 @@ export function NextUpSpotlight({
 
   return (
     <section aria-label="Featured release spotlight" className="mb-10">
-      <div className="relative bg-white border border-[#ECD6DE] rounded-2xl shadow-[0_8px_28px_rgba(104,45,69,0.06)] overflow-visible">
+      <div className="relative bg-gradient-to-br from-[#FFF8FB] via-white to-[#FFF4F8] border border-[#F3CFE0] rounded-3xl journal-card overflow-visible">
         <span
           aria-hidden="true"
           className="washi-tape-gingham hidden sm:block absolute -top-2.5 left-8 w-20 h-5 -rotate-3 rounded-[2px] z-10 pointer-events-none"
         />
         <span
           aria-hidden="true"
-          className="washi-tape-butter hidden sm:block absolute -top-2.5 right-10 w-16 h-5 rotate-3 rounded-[2px] z-10 pointer-events-none"
+          className="washi-tape-polka hidden sm:block absolute -top-2.5 right-10 w-18 h-5 rotate-3 rounded-[2px] z-10 pointer-events-none"
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
@@ -226,9 +226,9 @@ export function NextUpSpotlight({
                       </span>
                       <span>{computed.progressPct}% through window</span>
                     </div>
-                    <div className="h-2 w-full bg-[#F7E8ED] rounded-full overflow-hidden">
+                    <div className="h-2.5 w-full bg-[#FCE7F1] rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-gradient-to-r from-[#F472B6] to-[#BE185D] rounded-full transition-all duration-300"
+                        className="h-full bg-gradient-to-r from-[#F9A8D4] via-[#EC4899] to-[#BE185D] rounded-full transition-all duration-300"
                         style={{ width: `${computed.progressPct}%` }}
                       />
                     </div>
@@ -262,7 +262,7 @@ export function NextUpSpotlight({
                     <button
                       type="button"
                       onClick={() => onEditMovie(spotlightMovie)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-lg bg-[#2C1A22] text-white text-sm font-medium hover:bg-[#432935] transition-colors whitespace-nowrap shrink-0"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 min-h-[40px] rounded-xl bg-gradient-to-r from-[#DB2777] to-[#BE185D] text-white text-sm font-medium shadow-[0_4px_12px_rgba(219,39,119,0.2)] hover:from-[#BE185D] hover:to-[#9D174D] transition-all whitespace-nowrap shrink-0"
                     >
                       <CalendarCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>{computed.isConfirmed ? 'Edit Details' : 'Confirm Exact Date'}</span>
@@ -338,7 +338,7 @@ export function NextUpSpotlight({
             )}
           </div>
 
-          <div className="lg:col-span-5 relative min-h-[240px] lg:min-h-full bg-[#FAF0F3] rounded-b-2xl lg:rounded-bl-none lg:rounded-r-2xl overflow-hidden border-t lg:border-t-0 lg:border-l border-[#F2E0E6]">
+          <div className="lg:col-span-5 relative min-h-[240px] lg:min-h-full bg-[#FCECF3] rounded-b-3xl lg:rounded-bl-none lg:rounded-r-3xl overflow-hidden border-t lg:border-t-0 lg:border-l border-[#F5D6E3]">
             {!bannerError ? (
               <img
                 src={HERO_BANNER_SRC}
@@ -348,7 +348,7 @@ export function NextUpSpotlight({
                 className="w-full h-full lg:h-full object-cover"
               />
             ) : (
-              <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#FFF1F5] to-[#FCE7F3] text-[#8B5E6E]">
+              <div className="w-full h-full flex flex-col items-center justify-center p-8 bg-gradient-to-br from-[#FFF1F6] to-[#FCE7F3] text-[#8B5E6E]">
                 <Film className="w-10 h-10 mb-2 text-[#BE185D]" aria-hidden="true" />
                 <span className="font-display italic text-lg text-[#2C1A22]">
                   Matinée Ribbon Journal
@@ -358,11 +358,19 @@ export function NextUpSpotlight({
 
             <div
               aria-hidden="true"
-              className="absolute inset-0 bg-gradient-to-t from-[#2C1A22]/25 via-transparent to-transparent pointer-events-none"
+              className="absolute inset-0 bg-gradient-to-t from-[#501B34]/20 via-transparent to-transparent pointer-events-none"
             />
 
+            <div aria-hidden="true" className="hidden sm:block absolute top-4 left-4 z-10 pointer-events-none">
+              <StickerBadge
+                stickerId="heart_reel"
+                rotation={-10}
+                size="xs"
+              />
+            </div>
+
             {spotlightMovie && (
-              <div className="absolute bottom-4 right-4 z-10 bg-white/95 backdrop-blur-xs rounded-2xl p-2 shadow-[0_8px_20px_rgba(44,26,34,0.18)] border border-white">
+              <div className="absolute bottom-4 right-4 z-10">
                 <StickerBadge
                   stickerId={spotlightMovie.stickerId}
                   rotation={spotlightMovie.stickerRotation}
@@ -376,7 +384,7 @@ export function NextUpSpotlight({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-[#F2E0E6] bg-[#FFFDFD] rounded-b-2xl divide-y sm:divide-y-0 sm:divide-x divide-[#F2E0E6]">
+        <div className="grid grid-cols-2 sm:grid-cols-4 border-t border-[#F5D6E3] bg-[#FFF9FB] rounded-b-3xl divide-y sm:divide-y-0 sm:divide-x divide-[#F5D6E3]">
           <div className="px-6 py-3.5 flex items-baseline justify-between">
             <span className="text-xs font-medium text-[#7D5A68]">Active Watchlist</span>
             <span className="font-mono-nums text-lg font-semibold text-[#2C1A22]">

@@ -9,17 +9,19 @@
 @layer base {
   html {
     font-family: var(--font-sans);
-    background-color: #fffcfb;
-    color: #2c1a22;
+    background-color: #fff4f8;
+    color: #341a26;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
 
   body {
     min-height: 100vh;
-    background-color: #fffcfb;
-    background-image: radial-gradient(#edd5dc 1px, transparent 1px);
-    background-size: 22px 22px;
+    background-color: #fff4f8;
+    background-image:
+      radial-gradient(ellipse 85% 45% at 50% 0%, rgba(251, 207, 232, 0.42), transparent 68%),
+      radial-gradient(#f3c7d9 1.15px, transparent 1.15px);
+    background-size: 100% 100%, 20px 20px;
   }
 }
 
@@ -32,36 +34,68 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tactile pastel washi tape strip effect */
+/* Tactile pastel washi tape strips */
 .washi-tape-pink {
   background: repeating-linear-gradient(
     -45deg,
-    rgba(244, 182, 200, 0.58),
-    rgba(244, 182, 200, 0.58) 6px,
-    rgba(253, 226, 234, 0.72) 6px,
-    rgba(253, 226, 234, 0.72) 12px
+    rgba(244, 152, 188, 0.72),
+    rgba(244, 152, 188, 0.72) 6px,
+    rgba(253, 217, 233, 0.85) 6px,
+    rgba(253, 217, 233, 0.85) 12px
   );
-  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+  box-shadow: 0 2px 4px rgba(157, 23, 77, 0.12);
 }
 
 .washi-tape-gingham {
-  background-color: rgba(251, 213, 223, 0.62);
+  background-color: rgba(251, 202, 222, 0.78);
   background-image:
-    linear-gradient(90deg, rgba(214, 51, 108, 0.12) 50%, transparent 50%),
-    linear-gradient(rgba(214, 51, 108, 0.12) 50%, transparent 50%);
+    linear-gradient(90deg, rgba(219, 39, 119, 0.16) 50%, transparent 50%),
+    linear-gradient(rgba(219, 39, 119, 0.16) 50%, transparent 50%);
   background-size: 10px 10px;
-  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+  box-shadow: 0 2px 4px rgba(157, 23, 77, 0.12);
 }
 
 .washi-tape-butter {
   background: repeating-linear-gradient(
     45deg,
-    rgba(253, 230, 173, 0.65),
-    rgba(253, 230, 173, 0.65) 5px,
-    rgba(255, 246, 219, 0.78) 5px,
-    rgba(255, 246, 219, 0.78) 10px
+    rgba(253, 224, 165, 0.78),
+    rgba(253, 224, 165, 0.78) 5px,
+    rgba(255, 245, 218, 0.88) 5px,
+    rgba(255, 245, 218, 0.88) 10px
   );
-  box-shadow: 0 1px 2px rgba(92, 42, 62, 0.08);
+  box-shadow: 0 2px 4px rgba(157, 23, 77, 0.1);
+}
+
+.washi-tape-lavender {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(233, 204, 247, 0.78),
+    rgba(233, 204, 247, 0.78) 5px,
+    rgba(249, 236, 255, 0.88) 5px,
+    rgba(249, 236, 255, 0.88) 10px
+  );
+  box-shadow: 0 2px 4px rgba(157, 23, 77, 0.1);
+}
+
+.washi-tape-polka {
+  background-color: rgba(251, 198, 220, 0.82);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.85) 1.5px, transparent 1.5px);
+  background-size: 8px 8px;
+  box-shadow: 0 2px 4px rgba(157, 23, 77, 0.12);
+}
+
+/* Soft die-cut vinyl sticker framing */
+.sticker-diecut {
+  filter: drop-shadow(0 5px 10px rgba(190, 24, 93, 0.16)) drop-shadow(0 1px 2px rgba(92, 42, 62, 0.1));
+}
+
+/* Subtle blush journal card shadow */
+.journal-card {
+  box-shadow: 0 8px 24px rgba(190, 24, 93, 0.05), 0 1px 3px rgba(157, 23, 77, 0.04);
+}
+
+.journal-card:hover {
+  box-shadow: 0 14px 30px rgba(219, 39, 119, 0.11), 0 3px 8px rgba(157, 23, 77, 0.06);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -85,17 +85,19 @@ export function TimelineView({
         </div>
       ) : (
         <div className="space-y-8">
-          {Array.from(groups.entries()).map(([monthLabel, items]) => (
+          {Array.from(groups.entries()).map(([monthLabel, items], idx) => (
             <div
               key={monthLabel}
-              className="relative bg-white border border-[#ECD6DE] rounded-2xl overflow-visible"
+              className="relative bg-white border border-[#F3CFE0] journal-card rounded-3xl overflow-visible"
             >
               <span
                 aria-hidden="true"
-                className="washi-tape-pink hidden sm:block absolute -top-2 left-6 w-16 h-4 -rotate-2 rounded-[2px] pointer-events-none"
+                className={`${
+                  idx % 2 === 0 ? 'washi-tape-polka' : 'washi-tape-lavender'
+                } hidden sm:block absolute -top-2 left-6 w-18 h-4 -rotate-2 rounded-[2px] pointer-events-none`}
               />
 
-              <div className="px-6 py-4 border-b border-[#F3E4E9] flex items-center justify-between">
+              <div className="px-6 py-4 border-b border-[#F6DCE8] bg-[#FFF9FB] rounded-t-3xl flex items-center justify-between">
                 <h2 className="font-display text-xl font-semibold text-[#2C1A22]">
                   {monthLabel}
                 </h2>

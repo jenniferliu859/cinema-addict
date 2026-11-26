@@ -145,33 +145,61 @@ export const STICKERS: Record<StickerId, StickerMeta> = {
     id: 'popcorn_bow',
     label: 'Ribbon Popcorn',
     src: '/src/assets/images/sticker_popcorn_bow_1795645046449.jpg',
-    accentBg: '#FFF1F4',
+    accentBg: '#FFF1F6',
   },
   ticket_cherry: {
     id: 'ticket_cherry',
     label: 'Cherry Admit One',
     src: '/src/assets/images/sticker_ticket_cherry_1795645047906.jpg',
-    accentBg: '#FFF4F6',
+    accentBg: '#FFEFF5',
   },
   clapper_floral: {
     id: 'clapper_floral',
     label: 'Daisy Clapper',
     src: '/src/assets/images/sticker_clapper_floral_1795645047289.jpg',
-    accentBg: '#FFF8F3',
+    accentBg: '#FFF6F1',
   },
   tv_strawberry: {
     id: 'tv_strawberry',
     label: 'Berry Mini TV',
     src: '/src/assets/images/sticker_tv_strawberry_1795645047925.jpg',
-    accentBg: '#F4FAF6',
+    accentBg: '#FFF0F7',
+  },
+  ribbon_camera: {
+    id: 'ribbon_camera',
+    label: 'Ballet Camera',
+    src: '/src/assets/images/sticker_ribbon_camera_1795706233866.jpg',
+    accentBg: '#FFEAF3',
+  },
+  soda_cup: {
+    id: 'soda_cup',
+    label: 'Cherry Soda',
+    src: '/src/assets/images/sticker_soda_cup_1795706234175.jpg',
+    accentBg: '#FFF0F5',
+  },
+  heart_reel: {
+    id: 'heart_reel',
+    label: 'Heart Film Reel',
+    src: '/src/assets/images/sticker_heart_reel_1795706234551.jpg',
+    accentBg: '#FCEBF3',
+  },
+  coquette_sunglasses: {
+    id: 'coquette_sunglasses',
+    label: 'Heart Shades',
+    src: '/src/assets/images/sticker_coquette_sunglasses_1795706234804.jpg',
+    accentBg: '#FFF2F8',
   },
 };
 
 export const STICKER_ORDER: StickerId[] = [
   'popcorn_bow',
+  'ribbon_camera',
   'ticket_cherry',
+  'soda_cup',
   'clapper_floral',
+  'heart_reel',
   'tv_strawberry',
+  'coquette_sunglasses',
 ];
 
 export const HERO_BANNER_SRC = '/src/assets/images/banner_cinema_scrapbook_1795645046671.jpg';

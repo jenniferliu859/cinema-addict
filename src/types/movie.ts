@@ -15,7 +15,11 @@ export type StickerId =
   | 'popcorn_bow'
   | 'ticket_cherry'
   | 'clapper_floral'
-  | 'tv_strawberry';
+  | 'tv_strawberry'
+  | 'ribbon_camera'
+  | 'soda_cup'
+  | 'heart_reel'
+  | 'coquette_sunglasses';
 
 export interface GroundingSource {
   title: string;

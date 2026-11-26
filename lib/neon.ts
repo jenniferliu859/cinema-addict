@@ -49,6 +49,10 @@ const VALID_STICKERS = new Set([
   'ticket_cherry',
   'clapper_floral',
   'tv_strawberry',
+  'ribbon_camera',
+  'soda_cup',
+  'heart_reel',
+  'coquette_sunglasses',
 ]);
 
 let schemaInitPromise: Promise<void> | null = null;
@@ -473,6 +477,24 @@ export async function bulkSyncMoviesInNeon(
   workspaceKey: string,
   movies: StoredMovie[]
 ): Promise<StoredMovie[]> {
+  const sql = getSqlClient();
+  await ensureSchema(sql);
+
+  const keepIds = new Set(movies.map((m) => m.id));
+  const existingRows = await sql`
+    SELECT id FROM movies WHERE workspace_key = ${workspaceKey}
+  `;
+
+  for (const row of existingRows) {
+    const existingId = String((row as Record<string, unknown>).id ?? '');
+    if (existingId && !keepIds.has(existingId)) {
+      await sql`
+        DELETE FROM movies
+        WHERE id = ${existingId} AND workspace_key = ${workspaceKey}
+      `;
+    }
+  }
+
   for (const movie of movies) {
     await upsertMovieInNeon(workspaceKey, movie);
   }

@@ -18,11 +18,34 @@ import { BoxOfficeTier, MovieEntry, StudioKey } from './types/movie';
 
 const STORAGE_KEY = 'matinee_ribbon_movies_v1';
 const WORKSPACE_STORAGE_KEY = 'matinee_ribbon_workspace_v1';
+const DELETED_IDS_STORAGE_KEY = 'matinee_ribbon_deleted_ids_v1';
+const SEEDED_WORKSPACES_KEY = 'matinee_ribbon_seeded_workspaces_v1';
+
+function readStoredStringSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function writeStoredStringSet(key: string, values: Set<string>): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(Array.from(values)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
 
 type WatchlistFilter = 'all' | 'out_now' | 'soon' | 'window_open' | 'in_theaters';
 type SortMode = 'earliest' | 'title' | 'recent';
 
 export default function App() {
+  const deletedIdsRef = useRef<Set<string>>(readStoredStringSet(DELETED_IDS_STORAGE_KEY));
+
   const [workspaceKey, setWorkspaceKey] = useState<string>(() => {
     try {
       return localStorage.getItem(WORKSPACE_STORAGE_KEY) || 'default';
@@ -32,46 +55,50 @@ export default function App() {
   });
 
   const [movies, setMovies] = useState<MovieEntry[]>(() => {
+    const deleted = deletedIdsRef.current;
     try {
       const saved = localStorage.getItem(STORAGE_KEY);
-      if (saved) {
+      if (saved !== null) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           const seedMap = new Map(SEED_MOVIES.map((s) => [s.id, s]));
-          return (parsed as MovieEntry[]).map((m) => {
-            const freshSeed = seedMap.get(m.id);
-            const hasStaleSeedDate =
-              freshSeed &&
-              ((m.id === 'seed-practical-magic-2' && m.confirmedDigitalDate === '2026-11-03') ||
-                (m.id === 'seed-verity' && !m.confirmedDigitalDate) ||
-                (m.id === 'seed-narnia' && m.theatricalDate === '2026-11-26') ||
-                (m.id === 'seed-devil-wears-prada-2' && m.confirmedDigitalDate === '2026-07-07') ||
-                (m.id === 'seed-hunger-games-reaping' && !m.webEstimatedDate) ||
-                Boolean(freshSeed.performanceSummary && !m.performanceSummary));
+          return (parsed as MovieEntry[])
+            .filter((m) => m && typeof m.id === 'string' && !deleted.has(m.id))
+            .map((m) => {
+              const freshSeed = seedMap.get(m.id);
+              const hasStaleSeedDate =
+                freshSeed &&
+                ((m.id === 'seed-practical-magic-2' && m.confirmedDigitalDate === '2026-11-03') ||
+                  (m.id === 'seed-verity' && !m.confirmedDigitalDate) ||
+                  (m.id === 'seed-narnia' && m.theatricalDate === '2026-11-26') ||
+                  (m.id === 'seed-devil-wears-prada-2' && m.confirmedDigitalDate === '2026-07-07') ||
+                  (m.id === 'seed-hunger-games-reaping' && !m.webEstimatedDate) ||
+                  Boolean(freshSeed.performanceSummary && !m.performanceSummary));
 
-            if (hasStaleSeedDate && freshSeed) {
+              if (hasStaleSeedDate && freshSeed) {
+                return {
+                  ...freshSeed,
+                  stickerId: m.stickerId || freshSeed.stickerId,
+                  personalTargetDate: m.personalTargetDate ?? null,
+                  watched: m.watched,
+                  rating: m.rating,
+                };
+              }
+
               return {
-                ...freshSeed,
+                ...m,
+                performanceSummary: m.performanceSummary ?? null,
+                webEstimatedDate: m.webEstimatedDate ?? null,
                 personalTargetDate: m.personalTargetDate ?? null,
-                watched: m.watched,
-                rating: m.rating,
+                lastCheckedAt: m.lastCheckedAt ?? null,
               };
-            }
-
-            return {
-              ...m,
-              performanceSummary: m.performanceSummary ?? null,
-              webEstimatedDate: m.webEstimatedDate ?? null,
-              personalTargetDate: m.personalTargetDate ?? null,
-              lastCheckedAt: m.lastCheckedAt ?? null,
-            };
-          });
+            });
         }
       }
     } catch {
-      // Fallback to seed list
+      // Fallback to seed list on corrupt JSON
     }
-    return SEED_MOVIES;
+    return SEED_MOVIES.filter((m) => !deleted.has(m.id));
   });
 
   const [cloudConfigured, setCloudConfigured] = useState(false);
@@ -167,23 +194,55 @@ export default function App() {
         setCloudConfigured(Boolean(data.configured));
 
         if (data.configured) {
-          const cloudMovies = Array.isArray(data.movies)
+          const seededWorkspaces = readStoredStringSet(SEEDED_WORKSPACES_KEY);
+          const rawCloudMovies = Array.isArray(data.movies)
             ? (data.movies as MovieEntry[])
             : [];
+          const cloudMovies = rawCloudMovies.filter(
+            (m) => !deletedIdsRef.current.has(m.id)
+          );
+
+          // Clean up any remotely lingering rows that were already deleted locally
+          const deletedOnClientButInCloud = rawCloudMovies.filter((m) =>
+            deletedIdsRef.current.has(m.id)
+          );
+          for (const stale of deletedOnClientButInCloud) {
+            void fetch(
+              `/api/movies/${encodeURIComponent(stale.id)}?workspace=${encodeURIComponent(targetWorkspace)}`,
+              { method: 'DELETE' }
+            ).catch(() => undefined);
+          }
+
           if (cloudMovies.length > 0) {
+            seededWorkspaces.add(targetWorkspace);
+            writeStoredStringSet(SEEDED_WORKSPACES_KEY, seededWorkspaces);
             setMovies(cloudMovies);
-          } else if (seedIfEmpty.length > 0) {
-            const pushRes = await fetch('/api/movies', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                workspace: targetWorkspace,
-                movies: seedIfEmpty,
-              }),
-            });
-            const pushData = await pushRes.json();
-            if (pushRes.ok && Array.isArray(pushData.movies)) {
-              setMovies(pushData.movies);
+          } else if (rawCloudMovies.length > 0) {
+            // All rows returned by cloud were locally deleted
+            seededWorkspaces.add(targetWorkspace);
+            writeStoredStringSet(SEEDED_WORKSPACES_KEY, seededWorkspaces);
+            setMovies([]);
+          } else if (!seededWorkspaces.has(targetWorkspace) && seedIfEmpty.length > 0) {
+            const toSeed = seedIfEmpty.filter((m) => !deletedIdsRef.current.has(m.id));
+            seededWorkspaces.add(targetWorkspace);
+            writeStoredStringSet(SEEDED_WORKSPACES_KEY, seededWorkspaces);
+            if (toSeed.length > 0) {
+              const pushRes = await fetch('/api/movies', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  workspace: targetWorkspace,
+                  movies: toSeed,
+                }),
+              });
+              const pushData = await pushRes.json();
+              if (pushRes.ok && Array.isArray(pushData.movies)) {
+                setMovies(
+                  (pushData.movies as MovieEntry[]).filter(
+                    (m) => !deletedIdsRef.current.has(m.id)
+                  )
+                );
+              }
             }
           }
         }
@@ -207,6 +266,9 @@ export default function App() {
       movie: MovieEntry,
       silentOnMissingKey = false
     ): Promise<'confirmed' | 'updated' | 'unavailable' | 'error'> => {
+      if (deletedIdsRef.current.has(movie.id)) {
+        return 'updated';
+      }
       setRefreshingIds((prev) => new Set(prev).add(movie.id));
       try {
         const todayIso = referenceDate.toISOString().slice(0, 10);
@@ -221,11 +283,17 @@ export default function App() {
           if (res.status === 503 && silentOnMissingKey) {
             return 'unavailable';
           }
-          setRefreshNotices((prev) => ({
-            ...prev,
-            [movie.id]: data.error || 'Could not check web right now.',
-          }));
+          if (!deletedIdsRef.current.has(movie.id)) {
+            setRefreshNotices((prev) => ({
+              ...prev,
+              [movie.id]: data.error || 'Could not check web right now.',
+            }));
+          }
           return res.status === 503 ? 'unavailable' : 'error';
+        }
+
+        if (deletedIdsRef.current.has(movie.id)) {
+          return 'updated';
         }
 
         const nowIso = new Date().toISOString();
@@ -281,10 +349,18 @@ export default function App() {
           lastCheckedAt: nowIso,
         };
 
-        setMovies((prev) =>
-          prev.map((m) => (m.id === movie.id ? updatedMovie : m))
-        );
-        void persistMovieToCloud(updatedMovie);
+        let stillInList = true;
+        setMovies((prev) => {
+          if (!prev.some((m) => m.id === movie.id) || deletedIdsRef.current.has(movie.id)) {
+            stillInList = false;
+            return prev;
+          }
+          return prev.map((m) => (m.id === movie.id ? updatedMovie : m));
+        });
+
+        if (stillInList && !deletedIdsRef.current.has(movie.id)) {
+          void persistMovieToCloud(updatedMovie);
+        }
 
         setRefreshNotices((prev) => ({
           ...prev,
@@ -477,6 +553,10 @@ export default function App() {
   };
 
   const handleSaveMovie = (saved: MovieEntry) => {
+    if (deletedIdsRef.current.has(saved.id)) {
+      deletedIdsRef.current.delete(saved.id);
+      writeStoredStringSet(DELETED_IDS_STORAGE_KEY, deletedIdsRef.current);
+    }
     setMovies((prev) => {
       const exists = prev.some((m) => m.id === saved.id);
       if (exists) {
@@ -563,7 +643,15 @@ export default function App() {
   };
 
   const handleDeleteMovie = (id: string) => {
+    deletedIdsRef.current.add(id);
+    writeStoredStringSet(DELETED_IDS_STORAGE_KEY, deletedIdsRef.current);
     setMovies((prev) => prev.filter((m) => m.id !== id));
+    setRefreshNotices((prev) => {
+      if (!(id in prev)) return prev;
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
     void deleteMovieFromCloud(id);
   };
 
@@ -636,13 +724,19 @@ export default function App() {
   };
 
   const handleImportMovies = (imported: MovieEntry[]) => {
-    const normalized = imported.map((m) => ({
-      ...m,
-      performanceSummary: m.performanceSummary ?? null,
-      webEstimatedDate: m.webEstimatedDate ?? null,
-      personalTargetDate: m.personalTargetDate ?? null,
-      lastCheckedAt: m.lastCheckedAt ?? null,
-    }));
+    const normalized = imported.map((m) => {
+      if (deletedIdsRef.current.has(m.id)) {
+        deletedIdsRef.current.delete(m.id);
+      }
+      return {
+        ...m,
+        performanceSummary: m.performanceSummary ?? null,
+        webEstimatedDate: m.webEstimatedDate ?? null,
+        personalTargetDate: m.personalTargetDate ?? null,
+        lastCheckedAt: m.lastCheckedAt ?? null,
+      };
+    });
+    writeStoredStringSet(DELETED_IDS_STORAGE_KEY, deletedIdsRef.current);
     setMovies(normalized);
     if (cloudConfigured) {
       void fetch('/api/movies', {
@@ -682,7 +776,7 @@ export default function App() {
             <div className="flex flex-col gap-3 mb-6">
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                 <div
-                  className="flex flex-wrap items-center gap-1 p-1 bg-[#F7ECEF] rounded-xl self-start"
+                  className="flex flex-wrap items-center gap-1 p-1 bg-[#FCE7F1]/85 border border-[#F5CFE0] rounded-2xl self-start"
                   role="group"
                   aria-label="Filter movies by release status"
                 >
@@ -699,10 +793,10 @@ export default function App() {
                       key={tab.id}
                       type="button"
                       onClick={() => setFilter(tab.id)}
-                      className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                      className={`px-3 py-1.5 min-h-[34px] text-xs font-medium rounded-xl transition-colors whitespace-nowrap shrink-0 ${
                         filter === tab.id
                           ? 'bg-white text-[#BE185D] shadow-xs'
-                          : 'text-[#6B4E5A] hover:text-[#2C1A22]'
+                          : 'text-[#7B5263] hover:text-[#341A26]'
                       }`}
                     >
                       {tab.label}
@@ -713,7 +807,7 @@ export default function App() {
                 <div className="flex flex-wrap sm:flex-nowrap items-center gap-2.5">
                   <div className="relative flex-1 sm:w-56">
                     <Search
-                      className="w-4 h-4 text-[#9B7785] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                      className="w-4 h-4 text-[#A97489] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
                       aria-hidden="true"
                     />
                     <input
@@ -722,20 +816,20 @@ export default function App() {
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Filter title, studio..."
                       aria-label="Filter watchlist"
-                      className="w-full pl-9 pr-3 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-sm text-[#2C1A22] placeholder:text-[#A98895] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                      className="w-full pl-9 pr-3 py-2 min-h-[40px] rounded-xl border border-[#F3CFE0] bg-white/95 text-sm text-[#341A26] placeholder:text-[#B38899] focus:outline-none focus:ring-2 focus:ring-[#DB2777]"
                     />
                   </div>
 
                   <div className="relative flex items-center">
                     <SlidersHorizontal
-                      className="w-3.5 h-3.5 text-[#8D6876] absolute left-3 pointer-events-none"
+                      className="w-3.5 h-3.5 text-[#A97489] absolute left-3 pointer-events-none"
                       aria-hidden="true"
                     />
                     <select
                       value={sortMode}
                       onChange={(e) => setSortMode(e.target.value as SortMode)}
                       aria-label="Sort movies"
-                      className="pl-8 pr-4 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-xs font-medium text-[#4D343E] focus:outline-none focus:ring-2 focus:ring-[#BE185D]"
+                      className="pl-8 pr-4 py-2 min-h-[40px] rounded-xl border border-[#F3CFE0] bg-white/95 text-xs font-medium text-[#52303F] focus:outline-none focus:ring-2 focus:ring-[#DB2777]"
                     >
                       <option value="earliest">Earliest Digital Date</option>
                       <option value="recent">Recently Added</option>
@@ -747,7 +841,7 @@ export default function App() {
                     type="button"
                     onClick={() => void handleCheckAllUnconfirmed()}
                     disabled={isCheckingAll}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-[#ECD6DE] bg-white text-xs font-medium text-[#BE185D] hover:bg-[#FFF5F8] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[40px] rounded-xl border border-[#F3CFE0] bg-white/95 text-xs font-medium text-[#BE185D] hover:bg-[#FFF0F6] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isCheckingAll ? 'animate-spin' : ''}`}
@@ -759,18 +853,26 @@ export default function App() {
               </div>
 
               {checkAllStatus && (
-                <p className="text-xs font-medium text-[#6B4E5A]">{checkAllStatus}</p>
+                <p className="text-xs font-medium text-[#8B556C]">{checkAllStatus}</p>
               )}
             </div>
 
             {filteredWatchlist.length === 0 ? (
-              <div className="bg-white border border-[#ECD6DE] rounded-2xl p-10 text-center">
-                <Film className="w-8 h-8 text-[#BE185D] mx-auto mb-3" aria-hidden="true" />
+              <div className="relative bg-white border border-[#F3CFE0] journal-card rounded-3xl p-10 text-center">
+                <span
+                  aria-hidden="true"
+                  className="washi-tape-polka hidden sm:block absolute -top-2 left-1/2 -translate-x-1/2 w-20 h-4 rounded-[2px] pointer-events-none"
+                />
+                <Film className="w-8 h-8 text-[#DB2777] mx-auto mb-3" aria-hidden="true" />
                 <h2 className="font-display text-xl font-semibold text-[#2C1A22]">
-                  No movies match this filter
+                  {movies.filter((m) => !m.watched).length === 0
+                    ? 'Your watchlist is clear'
+                    : 'No movies match this filter'}
                 </h2>
                 <p className="text-sm text-[#6B4E5A] mt-1 mb-5">
-                  Try clearing your search or add a new theatrical movie to estimate its VOD drop.
+                  {movies.filter((m) => !m.watched).length === 0
+                    ? 'Add a theatrical release above to track its predicted digital drop date and collect a sticker.'
+                    : 'Try clearing your search or add a new theatrical movie to estimate its VOD drop.'}
                 </p>
                 <div className="flex items-center justify-center gap-3">
                   {(filter !== 'all' || searchQuery) && (
@@ -780,7 +882,7 @@ export default function App() {
                         setFilter('all');
                         setSearchQuery('');
                       }}
-                      className="px-4 py-2 min-h-[40px] rounded-lg border border-[#E5C9D3] text-sm font-medium text-[#4D343E] hover:bg-[#FFF5F8] transition-colors"
+                      className="px-4 py-2 min-h-[40px] rounded-xl border border-[#F3CFE0] text-sm font-medium text-[#4D343E] hover:bg-[#FFF5F8] transition-colors"
                     >
                       Reset Filters
                     </button>
@@ -788,7 +890,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={handleOpenAddModal}
-                    className="px-4 py-2 min-h-[40px] rounded-lg bg-[#BE185D] text-white text-sm font-medium hover:bg-[#9D174D] transition-colors"
+                    className="px-4 py-2 min-h-[40px] rounded-xl bg-gradient-to-r from-[#DB2777] to-[#BE185D] text-white text-sm font-medium hover:from-[#BE185D] hover:to-[#9D174D] transition-all"
                   >
                     Add Movie
                   </button>
@@ -905,9 +1007,9 @@ export default function App() {
         )}
       </main>
 
-      <footer className="border-t border-[#EFE0E5] bg-[#FFFCFB] py-5 px-4 sm:px-8 mt-12">
-        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8D6876]">
-          <span className="font-display italic text-sm text-[#4D343E]">Matinée Ribbon</span>
+      <footer className="border-t border-[#F4CEDD] bg-[#FFF8FB]/90 py-5 px-4 sm:px-8 mt-12">
+        <div className="max-w-[1200px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#8D6274]">
+          <span className="font-display italic text-sm text-[#831843]">Matinée Ribbon</span>
           <span>
             Digital &amp; PVOD estimates combine live web checks with studio release window patterns.
           </span>

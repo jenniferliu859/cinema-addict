@@ -256,9 +256,9 @@ export function AddEditMovieModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-2xl bg-[#FFFCFD] border border-[#ECD6DE] rounded-2xl shadow-2xl my-auto overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#F2E0E6] flex items-center justify-between bg-white">
-          <h2 id="movie-modal-title" className="font-display text-xl font-semibold text-[#2C1A22]">
+      <div className="relative w-full max-w-2xl bg-[#FFF9FB] border border-[#F3CFE0] rounded-3xl shadow-2xl my-auto overflow-hidden">
+        <div className="px-6 py-4 border-b border-[#F5D6E3] flex items-center justify-between bg-gradient-to-r from-[#FFF1F6] via-[#FFF8FB] to-white">
+          <h2 id="movie-modal-title" className="font-display text-xl font-semibold text-[#831843]">
             {editingMovie ? 'Edit Movie Release' : 'Add Movie to Watchlist'}
           </h2>
           <button
@@ -569,7 +569,7 @@ export function AddEditMovieModal({
 
           <div>
             <span className="block text-xs font-medium text-[#6B4E5A] mb-2">
-              Choose a Die-Cut Sticker
+              Pick a Die-Cut Sticker (8 Collectible Stickers)
             </span>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               {STICKER_ORDER.map((id) => {
@@ -579,10 +579,10 @@ export function AddEditMovieModal({
                     key={id}
                     type="button"
                     onClick={() => setStickerId(id)}
-                    className={`p-2.5 rounded-xl border flex flex-col items-center gap-1 transition-all ${
+                    className={`p-2.5 rounded-2xl border flex flex-col items-center gap-1.5 transition-all ${
                       selected
-                        ? 'border-[#BE185D] bg-[#FFF2F6] shadow-xs'
-                        : 'border-[#ECD6DE] bg-white hover:border-[#DFB4C3]'
+                        ? 'border-[#DB2777] bg-[#FFEBF3] shadow-[0_4px_12px_rgba(219,39,119,0.14)] scale-[1.02]'
+                        : 'border-[#F3CFE0] bg-white hover:border-[#EC4899]/50 hover:bg-[#FFF6FA]'
                     }`}
                   >
                     <StickerBadge stickerId={id} size="sm" />

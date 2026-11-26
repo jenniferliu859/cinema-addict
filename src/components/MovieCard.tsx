@@ -76,6 +76,21 @@ const STATUS_STYLE: Record<
   },
 };
 
+const WASHI_TAPES = [
+  'washi-tape-polka',
+  'washi-tape-gingham',
+  'washi-tape-lavender',
+  'washi-tape-butter',
+];
+
+function pickWashiTapeClass(id: string): string {
+  let hash = 0;
+  for (let i = 0; i < id.length; i += 1) {
+    hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+  }
+  return WASHI_TAPES[hash % WASHI_TAPES.length];
+}
+
 export function MovieCard({
   movie,
   referenceDate,
@@ -97,6 +112,7 @@ export function MovieCard({
   const theatricalDateObj = parseLocalDate(movie.theatricalDate);
   const currentTargetIso = formatIsoDate(computed.bestEstimate);
   const performanceMeta = PERFORMANCE_TIER_META[movie.boxOfficeTier];
+  const washiClass = movie.pinned && !movie.watched ? 'washi-tape-pink' : pickWashiTapeClass(movie.id);
 
   const handleNudge = (deltaDays: number) => {
     const shifted = addDays(computed.bestEstimate, deltaDays);
@@ -108,13 +124,13 @@ export function MovieCard({
     : null;
 
   return (
-    <article className="group relative bg-white border border-[#ECD6DE] rounded-2xl p-5 flex flex-col justify-between transition-all duration-200 hover:border-[#DFB4C3] hover:shadow-[0_10px_24px_rgba(120,46,74,0.07)]">
-      {movie.pinned && !movie.watched && (
-        <span
-          aria-hidden="true"
-          className="washi-tape-pink absolute -top-2 left-6 w-14 h-4 -rotate-2 rounded-[2px] pointer-events-none"
-        />
-      )}
+    <article className="group relative bg-gradient-to-b from-[#FFF9FB] via-white to-white border border-[#F3CFE0] journal-card rounded-3xl p-5 pt-6 flex flex-col justify-between transition-all duration-200 hover:border-[#EC4899]/50">
+      <span
+        aria-hidden="true"
+        className={`${washiClass} absolute -top-2 left-6 ${
+          movie.pinned && !movie.watched ? 'w-16 -rotate-2' : 'w-14 rotate-1'
+        } h-4 rounded-[2px] pointer-events-none`}
+      />
 
       <div>
         <div className="flex items-start justify-between gap-3 mb-2">
@@ -261,7 +277,7 @@ export function MovieCard({
           )}
 
           <div>
-            <div className="h-1.5 w-full bg-[#F6E8ED] rounded-full overflow-hidden">
+            <div className="h-2 w-full bg-[#FCE7F1] rounded-full overflow-hidden">
               <div
                 className={`h-full rounded-full transition-all duration-300 ${barClass}`}
                 style={{ width: `${computed.progressPct}%` }}
