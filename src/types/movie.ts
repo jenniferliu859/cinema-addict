@@ -37,6 +37,7 @@ export interface MovieEntry {
   performanceSummary?: string | null; // e.g. "$120.0M gross · Hit hold"
   confirmedDigitalDate: string | null; // YYYY-MM-DD
   webEstimatedDate?: string | null; // YYYY-MM-DD — authoritative tracker estimate
+  originalPredictedDate?: string | null; // YYYY-MM-DD — initial or pre-confirmation predicted date
   personalTargetDate: string | null; // YYYY-MM-DD — user's own closer-to estimate
   customWindowMinDays: number | null;
   customWindowMaxDays: number | null;
@@ -68,6 +69,9 @@ export interface ComputedWindow {
   windowStart: Date;
   windowEnd: Date;
   studioBestEstimate: Date;
+  studioBaselineEstimate: Date;
+  originalPredictedEstimate: Date;
+  predictionDeltaDays: number;
   bestEstimate: Date;
   svodEstimate: Date;
   daysSinceTheatrical: number;

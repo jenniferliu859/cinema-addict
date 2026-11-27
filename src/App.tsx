@@ -10,6 +10,7 @@ import { AppView, TopBar } from './components/TopBar';
 import { SEED_MOVIES } from './data/seedMovies';
 import {
   calculateDigitalWindow,
+  formatIsoDate,
   PERFORMANCE_TIER_META,
   STICKER_ORDER,
   STUDIO_PROFILES,
@@ -79,6 +80,8 @@ export default function App() {
                 return {
                   ...freshSeed,
                   stickerId: m.stickerId || freshSeed.stickerId,
+                  originalPredictedDate:
+                    m.originalPredictedDate ?? freshSeed.originalPredictedDate ?? null,
                   personalTargetDate: m.personalTargetDate ?? null,
                   watched: m.watched,
                   rating: m.rating,
@@ -89,6 +92,8 @@ export default function App() {
                 ...m,
                 performanceSummary: m.performanceSummary ?? null,
                 webEstimatedDate: m.webEstimatedDate ?? null,
+                originalPredictedDate:
+                  m.originalPredictedDate ?? freshSeed?.originalPredictedDate ?? null,
                 personalTargetDate: m.personalTargetDate ?? null,
                 lastCheckedAt: m.lastCheckedAt ?? null,
               };
@@ -306,6 +311,27 @@ export default function App() {
             ? (data.studioKey as StudioKey)
             : movie.studioKey;
         const studioChanged = nextStudioKey !== movie.studioKey;
+        const theatricalChanged = Boolean(
+          data.theatricalDate && data.theatricalDate !== movie.theatricalDate
+        );
+        const nextTier: BoxOfficeTier = data.boxOfficeTier || movie.boxOfficeTier;
+        const tierChanged = nextTier !== movie.boxOfficeTier;
+        const alreadyHadSameConfirmation = Boolean(
+          movie.confirmedDigitalDate &&
+            data.confirmedDigitalDate &&
+            movie.confirmedDigitalDate === data.confirmedDigitalDate
+        );
+
+        const priorSnapshot = !movie.originalPredictedDate
+          ? !movie.confirmedDigitalDate
+            ? movie.webEstimatedDate || data.originalPredictedDate || null
+            : data.originalPredictedDate || null
+          : null;
+
+        const shouldRefreshOriginalPrediction = Boolean(
+          data.originalPredictedDate &&
+            (theatricalChanged || (alreadyHadSameConfirmation && tierChanged))
+        );
 
         const updatedMovie: MovieEntry = {
           ...movie,
@@ -315,20 +341,26 @@ export default function App() {
           confirmedDigitalDate: data.confirmedDigitalDate ?? movie.confirmedDigitalDate,
           webEstimatedDate: data.confirmedDigitalDate
             ? null
-            : (data.webEstimatedDate ?? movie.webEstimatedDate ?? null),
+            : (data.webEstimatedDate ?? null),
+          originalPredictedDate: shouldRefreshOriginalPrediction
+            ? data.originalPredictedDate
+            : movie.originalPredictedDate ||
+              priorSnapshot ||
+              data.originalPredictedDate ||
+              null,
           customWindowMinDays:
             typeof data.customWindowMinDays === 'number'
               ? data.customWindowMinDays
-              : studioChanged
+              : studioChanged || theatricalChanged
                 ? null
                 : movie.customWindowMinDays,
           customWindowMaxDays:
             typeof data.customWindowMaxDays === 'number'
               ? data.customWindowMaxDays
-              : studioChanged
+              : studioChanged || theatricalChanged
                 ? null
                 : movie.customWindowMaxDays,
-          boxOfficeTier: data.boxOfficeTier || movie.boxOfficeTier,
+          boxOfficeTier: nextTier,
           performanceSummary:
             typeof data.performanceSummary === 'string' && data.performanceSummary.trim()
               ? data.performanceSummary.trim()
@@ -399,13 +431,14 @@ export default function App() {
     async (targetMovies: MovieEntry[], silentOnMissingKey: boolean) => {
       if (checkingAllRef.current) return;
 
-      const targets = targetMovies
-        .filter((m) => !m.watched)
-        .sort((a, b) => Number(Boolean(a.confirmedDigitalDate)) - Number(Boolean(b.confirmedDigitalDate)));
+      const targets = [...targetMovies].sort((a, b) => {
+        const rank = (m: MovieEntry) => (m.watched ? 2 : m.confirmedDigitalDate ? 1 : 0);
+        return rank(a) - rank(b);
+      });
 
       if (targets.length === 0) {
         if (!silentOnMissingKey) {
-          setCheckAllStatus('No active movies in your watchlist to check.');
+          setCheckAllStatus('No movies in your watchlist yet.');
         }
         return;
       }
@@ -435,7 +468,7 @@ export default function App() {
         setCheckAllStatus(
           confirmedCount > 0
             ? `Checked ${targets.length} movies — found ${confirmedCount} newly confirmed date(s).`
-            : `Checked all ${targets.length} watchlist movies — estimates & performance are up to date.`
+            : `Checked all ${targets.length} movies — dates, theater drops & estimates are up to date.`
         );
       } finally {
         checkingAllRef.current = false;
@@ -575,7 +608,15 @@ export default function App() {
     setMovies((prev) =>
       prev.map((m) => {
         if (m.id !== id) return m;
-        updated = { ...m, personalTargetDate: nextDate };
+        const capturedOrig =
+          m.originalPredictedDate ??
+          m.webEstimatedDate ??
+          formatIsoDate(calculateDigitalWindow(m, referenceDate).originalPredictedEstimate);
+        updated = {
+          ...m,
+          originalPredictedDate: capturedOrig,
+          personalTargetDate: nextDate,
+        };
         return updated;
       })
     );
@@ -595,11 +636,16 @@ export default function App() {
           : '';
         const hasGross = /\$\d/.test(grossPrefix);
         const nextSummary = hasGross ? `${grossPrefix} · ${tierLabel}` : tierLabel;
+        const capturedOrig =
+          m.originalPredictedDate ??
+          m.webEstimatedDate ??
+          formatIsoDate(calculateDigitalWindow(m, referenceDate).originalPredictedEstimate);
 
         updated = {
           ...m,
           boxOfficeTier: tier,
           performanceSummary: nextSummary,
+          originalPredictedDate: capturedOrig,
           webEstimatedDate: null,
           customWindowMinDays: null,
           customWindowMaxDays: null,
@@ -732,6 +778,7 @@ export default function App() {
         ...m,
         performanceSummary: m.performanceSummary ?? null,
         webEstimatedDate: m.webEstimatedDate ?? null,
+        originalPredictedDate: m.originalPredictedDate ?? null,
         personalTargetDate: m.personalTargetDate ?? null,
         lastCheckedAt: m.lastCheckedAt ?? null,
       };

@@ -335,6 +335,14 @@ export function calculateDigitalWindow(
     movie.customWindowMaxDays
   );
 
+  const studioBaselineBounds = getWindowDayBounds(movie.studioKey, movie.boxOfficeTier);
+  const studioBaselineEstimate = snapToNearestTuesday(
+    addDays(
+      theatrical,
+      Math.round((studioBaselineBounds.minDays + studioBaselineBounds.maxDays) / 2)
+    )
+  );
+
   const windowStart = addDays(theatrical, minDays);
   const windowEnd = addDays(theatrical, maxDays);
   const svodEstimate = addDays(theatrical, profile.svodDays);
@@ -371,6 +379,20 @@ export function calculateDigitalWindow(
       : hasWebEstimate && movie.webEstimatedDate
         ? parseLocalDate(movie.webEstimatedDate)
         : studioBestEstimate;
+
+  const hasOriginalPredicted = Boolean(
+    movie.originalPredictedDate && /^\d{4}-\d{2}-\d{2}$/.test(movie.originalPredictedDate)
+  );
+  const originalPredictedEstimate =
+    hasOriginalPredicted && movie.originalPredictedDate
+      ? parseLocalDate(movie.originalPredictedDate)
+      : !isConfirmed &&
+          movie.webEstimatedDate &&
+          /^\d{4}-\d{2}-\d{2}$/.test(movie.webEstimatedDate)
+        ? parseLocalDate(movie.webEstimatedDate)
+        : studioBaselineEstimate;
+
+  const predictionDeltaDays = diffCalendarDays(bestEstimate, originalPredictedEstimate);
 
   const daysSinceTheatrical = diffCalendarDays(today, theatrical);
   const daysUntilBest = diffCalendarDays(bestEstimate, today);
@@ -450,6 +472,9 @@ export function calculateDigitalWindow(
     windowStart,
     windowEnd,
     studioBestEstimate,
+    studioBaselineEstimate,
+    originalPredictedEstimate,
+    predictionDeltaDays,
     bestEstimate,
     svodEstimate,
     daysSinceTheatrical,
@@ -461,4 +486,15 @@ export function calculateDigitalWindow(
     isConfirmed,
     isPersonalEstimate,
   };
+}
+
+export function formatPredictionDelta(deltaDays: number, isConfirmed: boolean): string {
+  if (deltaDays === 0) {
+    return isConfirmed ? 'Exact match' : 'Unchanged';
+  }
+  const abs = Math.abs(deltaDays);
+  if (deltaDays < 0) {
+    return isConfirmed ? `Actual ${abs}d earlier` : `Moved ${abs}d closer`;
+  }
+  return isConfirmed ? `Actual ${abs}d later` : `Shifted +${abs}d`;
 }

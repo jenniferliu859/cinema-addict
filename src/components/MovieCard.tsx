@@ -15,8 +15,10 @@ import {
 import {
   addDays,
   calculateDigitalWindow,
+  diffCalendarDays,
   formatIsoDate,
   formatMediumDate,
+  formatPredictionDelta,
   formatShortDate,
   parseLocalDate,
   PERFORMANCE_TIER_META,
@@ -211,6 +213,45 @@ export function MovieCard({
                 {formatShortDate(computed.windowStart)} – {formatShortDate(computed.windowEnd)}
               </div>
             </div>
+          </div>
+
+          <div className="px-3 py-2 rounded-xl bg-[#FFF4F8] border border-[#F5D6E3]/80 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="font-medium text-[#8D5B70]">
+              {computed.isConfirmed || computed.status === 'out_now'
+                ? 'Would have predicted'
+                : 'Original predicted'}
+            </span>
+            <span className="font-mono-nums font-medium text-[#3D222E]">
+              {formatMediumDate(computed.originalPredictedEstimate)}
+              {(computed.predictionDeltaDays !== 0 ||
+                computed.isConfirmed ||
+                computed.status === 'out_now') && (
+                <span
+                  className={
+                    computed.predictionDeltaDays === 0
+                      ? ' text-[#15803D]'
+                      : ' text-[#BE185D]'
+                  }
+                >
+                  {' · '}
+                  {formatPredictionDelta(
+                    computed.predictionDeltaDays,
+                    computed.isConfirmed || computed.status === 'out_now'
+                  )}
+                </span>
+              )}
+              {!computed.isConfirmed &&
+                Math.abs(
+                  diffCalendarDays(
+                    computed.originalPredictedEstimate,
+                    computed.studioBaselineEstimate
+                  )
+                ) >= 3 && (
+                  <span className="text-[#8D6876]">
+                    {` (Studio: ${formatShortDate(computed.studioBaselineEstimate)})`}
+                  </span>
+                )}
+            </span>
           </div>
 
           {adjustingDate && !movie.watched && !computed.isConfirmed && (

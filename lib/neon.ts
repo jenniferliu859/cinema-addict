@@ -16,6 +16,7 @@ export interface StoredMovie {
   performanceSummary: string | null;
   confirmedDigitalDate: string | null;
   webEstimatedDate: string | null;
+  originalPredictedDate: string | null;
   personalTargetDate: string | null;
   customWindowMinDays: number | null;
   customWindowMaxDays: number | null;
@@ -137,6 +138,10 @@ export function sanitizeMoviePayload(input: unknown): StoredMovie | null {
     ? raw.webEstimatedDate
     : null;
 
+  const originalPredictedDate = isValidIsoDate(raw.originalPredictedDate)
+    ? raw.originalPredictedDate
+    : null;
+
   const personalTargetDate = isValidIsoDate(raw.personalTargetDate)
     ? raw.personalTargetDate
     : null;
@@ -219,6 +224,7 @@ export function sanitizeMoviePayload(input: unknown): StoredMovie | null {
     performanceSummary,
     confirmedDigitalDate,
     webEstimatedDate,
+    originalPredictedDate,
     personalTargetDate,
     customWindowMinDays,
     customWindowMaxDays,
@@ -251,6 +257,7 @@ async function ensureSchema(sql: NeonQueryFunction<false, false>): Promise<void>
           performance_summary TEXT,
           confirmed_digital_date TEXT,
           web_estimated_date TEXT,
+          original_predicted_date TEXT,
           personal_target_date TEXT,
           custom_window_min_days INTEGER,
           custom_window_max_days INTEGER,
@@ -272,6 +279,9 @@ async function ensureSchema(sql: NeonQueryFunction<false, false>): Promise<void>
       `;
       await sql`
         ALTER TABLE movies ADD COLUMN IF NOT EXISTS web_estimated_date TEXT
+      `;
+      await sql`
+        ALTER TABLE movies ADD COLUMN IF NOT EXISTS original_predicted_date TEXT
       `;
       await sql`
         ALTER TABLE movies ADD COLUMN IF NOT EXISTS personal_target_date TEXT
@@ -314,6 +324,9 @@ function mapRowToMovie(row: Record<string, unknown>): StoredMovie {
     performanceSummary: row.performance_summary ? String(row.performance_summary) : null,
     confirmedDigitalDate: row.confirmed_digital_date ? String(row.confirmed_digital_date) : null,
     webEstimatedDate: row.web_estimated_date ? String(row.web_estimated_date) : null,
+    originalPredictedDate: row.original_predicted_date
+      ? String(row.original_predicted_date)
+      : null,
     personalTargetDate: row.personal_target_date ? String(row.personal_target_date) : null,
     customWindowMinDays:
       typeof row.custom_window_min_days === 'number' ? row.custom_window_min_days : null,
@@ -351,6 +364,7 @@ export async function listMoviesFromNeon(workspaceKey: string): Promise<StoredMo
       performance_summary,
       confirmed_digital_date,
       web_estimated_date,
+      original_predicted_date,
       personal_target_date,
       custom_window_min_days,
       custom_window_max_days,
@@ -401,6 +415,7 @@ export async function upsertMovieInNeon(
       performance_summary,
       confirmed_digital_date,
       web_estimated_date,
+      original_predicted_date,
       personal_target_date,
       custom_window_min_days,
       custom_window_max_days,
@@ -428,6 +443,7 @@ export async function upsertMovieInNeon(
       ${movie.performanceSummary},
       ${movie.confirmedDigitalDate},
       ${movie.webEstimatedDate},
+      ${movie.originalPredictedDate},
       ${movie.personalTargetDate},
       ${movie.customWindowMinDays},
       ${movie.customWindowMaxDays},
@@ -454,6 +470,7 @@ export async function upsertMovieInNeon(
       performance_summary = EXCLUDED.performance_summary,
       confirmed_digital_date = EXCLUDED.confirmed_digital_date,
       web_estimated_date = EXCLUDED.web_estimated_date,
+      original_predicted_date = EXCLUDED.original_predicted_date,
       personal_target_date = EXCLUDED.personal_target_date,
       custom_window_min_days = EXCLUDED.custom_window_min_days,
       custom_window_max_days = EXCLUDED.custom_window_max_days,

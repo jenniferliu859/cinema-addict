@@ -2,7 +2,9 @@ import { FormEvent, useEffect, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import {
   calculateDigitalWindow,
+  formatIsoDate,
   formatMediumDate,
+  formatPredictionDelta,
   formatShortDate,
   PERFORMANCE_TIER_META,
   STICKER_ORDER,
@@ -51,6 +53,7 @@ export function AddEditMovieModal({
   const [performanceSummary, setPerformanceSummary] = useState('');
   const [confirmedDigitalDate, setConfirmedDigitalDate] = useState('');
   const [webEstimatedDate, setWebEstimatedDate] = useState<string | null>(null);
+  const [originalPredictedDate, setOriginalPredictedDate] = useState<string | null>(null);
   const [personalTargetDate, setPersonalTargetDate] = useState('');
   const [customMin, setCustomMin] = useState('');
   const [customMax, setCustomMax] = useState('');
@@ -75,6 +78,7 @@ export function AddEditMovieModal({
       setPerformanceSummary(editingMovie.performanceSummary ?? '');
       setConfirmedDigitalDate(editingMovie.confirmedDigitalDate ?? '');
       setWebEstimatedDate(editingMovie.webEstimatedDate ?? null);
+      setOriginalPredictedDate(editingMovie.originalPredictedDate ?? null);
       setPersonalTargetDate(editingMovie.personalTargetDate ?? '');
       setCustomMin(
         editingMovie.customWindowMinDays ? String(editingMovie.customWindowMinDays) : ''
@@ -99,6 +103,7 @@ export function AddEditMovieModal({
       setPerformanceSummary(presetValues?.performanceSummary ?? '');
       setConfirmedDigitalDate(presetValues?.confirmedDigitalDate ?? '');
       setWebEstimatedDate(presetValues?.webEstimatedDate ?? null);
+      setOriginalPredictedDate(presetValues?.originalPredictedDate ?? null);
       setPersonalTargetDate(presetValues?.personalTargetDate ?? '');
       setCustomMin('');
       setCustomMax('');
@@ -169,6 +174,7 @@ export function AddEditMovieModal({
       if (data.theatricalDate) setTheatricalDate(data.theatricalDate);
       setConfirmedDigitalDate(data.confirmedDigitalDate ?? '');
       setWebEstimatedDate(data.webEstimatedDate ?? null);
+      setOriginalPredictedDate((prev) => prev || data.originalPredictedDate || null);
       setCustomMin(
         typeof data.customWindowMinDays === 'number'
           ? String(data.customWindowMinDays)
@@ -212,6 +218,7 @@ export function AddEditMovieModal({
     performanceSummary: performanceSummary.trim() || null,
     confirmedDigitalDate: confirmedDigitalDate || null,
     webEstimatedDate: webEstimatedDate || null,
+    originalPredictedDate: originalPredictedDate || null,
     personalTargetDate: personalTargetDate || null,
     customWindowMinDays:
       parsedMin && Number.isFinite(parsedMin) && parsedMin > 0 ? parsedMin : null,
@@ -239,8 +246,13 @@ export function AddEditMovieModal({
       editingMovie?.stickerRotation ??
       ROTATION_OPTIONS[Math.floor(Math.random() * ROTATION_OPTIONS.length)];
 
+    const resolvedOriginalPredicted =
+      originalPredictedDate ||
+      formatIsoDate(previewComputed.originalPredictedEstimate);
+
     onSave({
       ...previewEntry,
+      originalPredictedDate: resolvedOriginalPredicted,
       id: editingMovie?.id ?? `movie-${Date.now()}`,
       stickerRotation: rotation,
     });
@@ -544,26 +556,44 @@ export function AddEditMovieModal({
             </div>
           </div>
 
-          <div className="py-3 px-4 rounded-xl bg-[#FFF4F7] border border-[#F2D5DF] flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span className="text-xs font-medium text-[#8B5E6E]">
-                {previewComputed.isConfirmed
-                  ? 'Confirmed Global Date'
-                  : previewComputed.isPersonalEstimate
-                    ? 'Your Closer Target Date'
-                    : 'Best Predicted Calculated Date'}
-              </span>
-              <div className="font-mono-nums text-base font-semibold text-[#BE185D]">
-                {formatMediumDate(previewComputed.bestEstimate)}
+          <div className="py-3 px-4 rounded-xl bg-[#FFF4F7] border border-[#F2D5DF] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <span className="text-xs font-medium text-[#8B5E6E]">
+                  {previewComputed.isConfirmed
+                    ? 'Confirmed Global Date'
+                    : previewComputed.isPersonalEstimate
+                      ? 'Your Closer Target Date'
+                      : 'Best Predicted Calculated Date'}
+                </span>
+                <div className="font-mono-nums text-base font-semibold text-[#BE185D]">
+                  {formatMediumDate(previewComputed.bestEstimate)}
+                </div>
+              </div>
+              <div className="text-right">
+                <span className="text-xs font-medium text-[#8B5E6E]">Studio Time Frame</span>
+                <div className="font-mono-nums text-xs font-medium text-[#4D343E]">
+                  {formatShortDate(previewComputed.windowStart)} –{' '}
+                  {formatShortDate(previewComputed.windowEnd)} ({previewComputed.minDays}–
+                  {previewComputed.maxDays}d)
+                </div>
               </div>
             </div>
-            <div className="text-right">
-              <span className="text-xs font-medium text-[#8B5E6E]">Studio Time Frame</span>
-              <div className="font-mono-nums text-xs font-medium text-[#4D343E]">
-                {formatShortDate(previewComputed.windowStart)} –{' '}
-                {formatShortDate(previewComputed.windowEnd)} ({previewComputed.minDays}–
-                {previewComputed.maxDays}d)
-              </div>
+            <div className="pt-1.5 border-t border-dashed border-[#F0CCD9] flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="text-[#7D5564]">
+                {previewComputed.isConfirmed
+                  ? 'Would Have Predicted (Pre-Confirm):'
+                  : 'Original Predicted Date:'}
+              </span>
+              <span className="font-mono-nums font-medium text-[#4D343E]">
+                {formatMediumDate(previewComputed.originalPredictedEstimate)}
+                {previewComputed.predictionDeltaDays !== 0 || previewComputed.isConfirmed
+                  ? ` · ${formatPredictionDelta(
+                      previewComputed.predictionDeltaDays,
+                      previewComputed.isConfirmed
+                    )}`
+                  : ''}
+              </span>
             </div>
           </div>
 

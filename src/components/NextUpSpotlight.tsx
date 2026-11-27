@@ -13,6 +13,7 @@ import {
   calculateDigitalWindow,
   formatIsoDate,
   formatMediumDate,
+  formatPredictionDelta,
   formatShortDate,
   HERO_BANNER_SRC,
   parseLocalDate,
@@ -114,6 +115,18 @@ export function NextUpSpotlight({
                       </div>
                       <div className="font-mono-nums text-lg font-semibold text-[#2C1A22]">
                         {formatMediumDate(computed.bestEstimate)}
+                      </div>
+                      <div className="text-[11px] text-[#7D5564] font-mono-nums mt-0.5">
+                        {computed.isConfirmed || computed.status === 'out_now'
+                          ? `Would have predicted ${formatShortDate(computed.originalPredictedEstimate)} · ${formatPredictionDelta(
+                              computed.predictionDeltaDays,
+                              true
+                            )}`
+                          : `Orig. pred: ${formatShortDate(computed.originalPredictedEstimate)}${
+                              computed.predictionDeltaDays !== 0
+                                ? ` · ${formatPredictionDelta(computed.predictionDeltaDays, false)}`
+                                : ''
+                            }`}
                       </div>
                       {!computed.isConfirmed && (
                         <button

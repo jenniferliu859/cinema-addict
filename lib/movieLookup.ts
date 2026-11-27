@@ -11,6 +11,7 @@ export interface LookupMoviePayload {
   theatricalDate: string | null;
   confirmedDigitalDate: string | null;
   webEstimatedDate: string | null;
+  originalPredictedDate: string | null;
   predictedDigitalDate: string | null;
   customWindowMinDays: number | null;
   customWindowMaxDays: number | null;
@@ -90,7 +91,10 @@ const STUDIO_BOUNDS: Record<
 const GLOBAL_ITUNES_STORES = ['US', 'GB', 'CA', 'AU', 'DE'] as const;
 
 const PREMIERE_OR_FESTIVAL_KEYWORDS =
-  /\b(festival|cannes|sundance|venice|tiff|toronto|berlin|berlinale|sxsw|telluride|tribeca|locarno|busan|premiere|theatre|theater|westfield|odeon|leicester|lincoln center|el capitan|dolby|palladium|sydney|london)\b/i;
+  /\b(festival|cannes|sundance|venice|tiff|toronto|berlin|berlinale|sxsw|telluride|tribeca|locarno|busan|premiere|theatre|theater|cinema|cinemas|curzon|mayfair|picturehouse|playhouse|alamo|cineworld|bfi|grand rex|palais|pavilion|auditorium|westfield|odeon|leicester|lincoln center|el capitan|dolby|palladium|studios|los angeles|new york(?: city)?|hollywood|beverly hills|burbank|westwood|london|paris|rome|madrid|seoul|tokyo|sydney|melbourne|chicago|austin|boston|miami|san francisco)\b/i;
+
+const KNOWN_COMMERCIAL_COUNTRY_KEYWORDS =
+  /\b(united states|u\.s\.|us|united kingdom|u\.k\.|uk|canada|australia|france|germany|spain|italy|japan|south korea|korea|brazil|mexico|india|china|ireland|new zealand|netherlands|sweden|norway|denmark|belgium|switzerland|austria|poland|portugal|argentina|taiwan|hong kong|singapore|worldwide|international)\b/i;
 
 async function fetchJsonWithTimeout<T>(
   url: string,
@@ -231,15 +235,17 @@ function stripHtmlToLines(html: string): string {
 }
 
 function stripWikiMarkup(raw: string): string {
-  return raw
-    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
-    .replace(/<ref[^>]*\/>/gi, '')
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(/\{\{cite[^}]*\}\}/gi, '')
-    .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, '$1')
-    .replace(/''+/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\{\{[^}]+\}\}/g, ' ')
+  return decodeHtmlEntities(
+    raw
+      .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
+      .replace(/<ref[^>]*\/>/gi, '')
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\{\{cite[^}]*\}\}/gi, '')
+      .replace(/\[\[(?:[^|\]]*\|)?([^\]]+)\]\]/g, '$1')
+      .replace(/''+/g, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\{\{[^}]+\}\}/g, ' ')
+  )
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -984,15 +990,20 @@ function parseFilmDateTemplateGlobal(rawReleased: string): {
     parsedDates.sort((a, b) => a.iso.localeCompare(b.iso));
     const streamingEntry = parsedDates.find((d) => streamingLocationRegex.test(d.location));
     const theatricalPool = parsedDates.filter((d) => !streamingLocationRegex.test(d.location));
-    const commercialDates = theatricalPool.filter(
+    const nonPremiereDates = theatricalPool.filter(
       (d) => !PREMIERE_OR_FESTIVAL_KEYWORDS.test(d.location)
     );
+    const countryDates = nonPremiereDates.filter((d) =>
+      KNOWN_COMMERCIAL_COUNTRY_KEYWORDS.test(d.location)
+    );
     const pool =
-      commercialDates.length > 0
-        ? commercialDates
-        : theatricalPool.length > 0
-          ? theatricalPool
-          : parsedDates;
+      countryDates.length > 0
+        ? countryDates
+        : nonPremiereDates.length > 0
+          ? nonPremiereDates
+          : theatricalPool.length > 0
+            ? theatricalPool
+            : parsedDates;
     const earliest = pool[0];
     const us = pool.find((d) => /\b(united states|u\.s\.|us)\b/i.test(d.location));
     return {
@@ -1324,17 +1335,184 @@ async function fetchGlobalItunesSignals(resolvedTitle: string): Promise<{
   };
 }
 
+interface BoxOfficeMojoSignals {
+  url: string;
+  peakTheaters: number;
+  latestTheaters: number;
+  latestWeekChange: number;
+  latestWeekendNum: number;
+  retentionPct: number;
+  droppedPct: number;
+  droppedFromMostTheaters: boolean;
+  losingScreens: boolean;
+  grossInfo: GrossParsed | null;
+}
+
+async function fetchBoxOfficeMojoSignals(
+  title: string,
+  targetYear: string | null,
+  currentDateIso: string
+): Promise<BoxOfficeMojoSignals | null> {
+  const searchUrl =
+    'https://www.boxofficemojo.com/search/?q=' + encodeURIComponent(title);
+  const searchRes = await fetchTextWithTimeout(searchUrl, 4500);
+  if (!searchRes) return null;
+
+  const html = searchRes.text;
+  const fallbackYear = targetYear || currentDateIso.slice(0, 4);
+  const candidates: Array<{ path: string; text: string; score: number }> = [];
+  const linkRegex = /href="(\/title\/tt\d+[^"]*)"[^>]*>([^<]+)<\/a>/gi;
+  let m: RegExpExecArray | null;
+
+  while ((m = linkRegex.exec(html)) !== null) {
+    const linkTitle = decodeHtmlEntities(m[2].trim());
+    if (!titlesMatchRoughly(linkTitle, title)) continue;
+
+    const afterSnippet = html.slice(m.index, m.index + 420);
+    let score = linkTitle.toLowerCase() === title.toLowerCase() ? 5 : 2;
+    if (afterSnippet.includes(`(${fallbackYear})`) || afterSnippet.includes(fallbackYear)) {
+      score += 6;
+    }
+    const prevYear = String(Number(fallbackYear) - 1);
+    if (afterSnippet.includes(`(${prevYear})`)) {
+      score += 2;
+    }
+    // Penalize noticeably older titles when a recent year is expected
+    const oldYearMatch = afterSnippet.match(/\((19\d{2}|20[01]\d|202[0-3])\)/);
+    if (oldYearMatch && Number(fallbackYear) >= 2025) {
+      score -= 8;
+    }
+    candidates.push({ path: m[1], text: linkTitle, score });
+  }
+
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.score - a.score);
+  const best = candidates[0];
+  if (best.score < 0) return null;
+
+  const titleRes = await fetchTextWithTimeout(
+    `https://www.boxofficemojo.com${best.path}`,
+    4500
+  );
+  if (!titleRes) return null;
+
+  const tHtml = titleRes.text;
+  const pageTitleTag = tHtml.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || '';
+  const pageYearMatch = pageTitleTag.match(/\((\d{4})\)/);
+  if (pageYearMatch && targetYear && Math.abs(Number(pageYearMatch[1]) - Number(targetYear)) > 1) {
+    return null;
+  }
+
+  const relMatch =
+    tHtml.match(/href="(\/release\/rl\d+\/weekend[^"]*)"/i)?.[1] ||
+    tHtml.match(/href="(\/release\/rl\d+)"/i)?.[1];
+  if (!relMatch) return null;
+
+  const weekendPath = relMatch.includes('/weekend')
+    ? relMatch
+    : `${relMatch}/weekend`;
+  const wkRes = await fetchTextWithTimeout(
+    `https://www.boxofficemojo.com${weekendPath}`,
+    4500
+  );
+  if (!wkRes) return null;
+
+  const trs = [...wkRes.text.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
+  const parsedRows: Array<{
+    weekendNum: number;
+    theaters: number;
+    change: number;
+    grossRaw: string;
+  }> = [];
+
+  for (const tr of trs) {
+    const cells = [...tr[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map((c) =>
+      decodeHtmlEntities(c[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    );
+    if (cells.length < 9) continue;
+    const wkNum = Number(cells[8].replace(/,/g, ''));
+    const theaters = Number(cells[4].replace(/,/g, ''));
+    if (!Number.isInteger(wkNum) || wkNum <= 0) continue;
+    if (!Number.isFinite(theaters) || theaters <= 0) continue;
+
+    const changeStr = cells[5].replace(/,/g, '').trim();
+    const change = /^-?\+?\d+$/.test(changeStr) ? Number(changeStr) : 0;
+
+    parsedRows.push({
+      weekendNum: wkNum,
+      theaters,
+      change,
+      grossRaw: cells[7],
+    });
+  }
+
+  if (parsedRows.length === 0) return null;
+
+  // Deduplicate holiday sub-rows sharing the same weekend number by preferring the entry with non-zero change / last entry
+  const byWeekend = new Map<number, (typeof parsedRows)[number]>();
+  for (const row of parsedRows) {
+    const existing = byWeekend.get(row.weekendNum);
+    if (!existing || row.change !== 0) {
+      byWeekend.set(row.weekendNum, row);
+    }
+  }
+
+  const ordered = Array.from(byWeekend.values()).sort(
+    (a, b) => a.weekendNum - b.weekendNum
+  );
+  const latest = ordered[ordered.length - 1];
+  const peakTheaters = Math.max(...ordered.map((r) => r.theaters));
+  const retentionPct =
+    peakTheaters > 0 ? Math.round((latest.theaters / peakTheaters) * 100) : 100;
+  const droppedPct = Math.max(0, 100 - retentionPct);
+
+  const droppedFromMostTheaters =
+    peakTheaters >= 500 &&
+    latest.weekendNum >= 2 &&
+    (latest.theaters <= 400 ||
+      retentionPct <= 25 ||
+      (latest.weekendNum <= 4 && (latest.theaters <= 650 || retentionPct <= 38)));
+
+  const losingScreens =
+    peakTheaters >= 500 &&
+    latest.weekendNum >= 2 &&
+    (retentionPct <= 65 || latest.change <= -650);
+
+  return {
+    url: `https://www.boxofficemojo.com${weekendPath.split('?')[0]}`,
+    peakTheaters,
+    latestTheaters: latest.theaters,
+    latestWeekChange: latest.change,
+    latestWeekendNum: latest.weekendNum,
+    retentionPct,
+    droppedPct,
+    droppedFromMostTheaters,
+    losingScreens,
+    grossInfo: parseGrossInfo(latest.grossRaw),
+  };
+}
+
+function nextUpcomingTuesdayIso(fromIso: string): string {
+  const utc = parseIsoUtc(fromIso);
+  const daysToNextTue = (2 - utc.getUTCDay() + 7) % 7;
+  return addDaysIso(fromIso, daysToNextTue);
+}
+
 function computePredictedWindow(params: {
   studioKey: string;
   boxOfficeTier: 'blockbuster' | 'moderate' | 'indie';
   theatricalDate: string | null;
   confirmedDigitalDate: string | null;
   webEstimatedDate: string | null;
+  webEstimateIsVague?: boolean;
+  droppedFromMostTheaters?: boolean;
+  holdBackSignal?: boolean;
   currentDateIso: string;
 }): {
   predictedDigitalDate: string | null;
   minDays: number;
   maxDays: number;
+  acceleratedByTheaterDrop: boolean;
 } {
   const bounds = STUDIO_BOUNDS[params.studioKey] ?? STUDIO_BOUNDS.other;
   let minDays = bounds.standardMin;
@@ -1355,15 +1533,62 @@ function computePredictedWindow(params: {
   }
 
   if (params.confirmedDigitalDate) {
-    return { predictedDigitalDate: params.confirmedDigitalDate, minDays, maxDays };
+    return {
+      predictedDigitalDate: params.confirmedDigitalDate,
+      minDays,
+      maxDays,
+      acceleratedByTheaterDrop: false,
+    };
+  }
+
+  const nextTueIso = nextUpcomingTuesdayIso(params.currentDateIso);
+
+  if (params.droppedFromMostTheaters && params.theatricalDate && !params.holdBackSignal) {
+    const accelDays = minDays + Math.max(0, Math.round((maxDays - minDays) * 0.2));
+    let accelTue = snapToNearestTuesdayIso(addDaysIso(params.theatricalDate, accelDays));
+    if (accelTue < params.currentDateIso) {
+      accelTue = nextTueIso;
+    }
+
+    if (!params.webEstimatedDate) {
+      return {
+        predictedDigitalDate: accelTue,
+        minDays,
+        maxDays,
+        acceleratedByTheaterDrop: true,
+      };
+    }
+
+    const daysAway = diffDaysIso(params.webEstimatedDate, params.currentDateIso);
+    if (
+      (daysAway > 14 || (params.webEstimateIsVague && daysAway > 6)) &&
+      accelTue < params.webEstimatedDate
+    ) {
+      return {
+        predictedDigitalDate: accelTue,
+        minDays,
+        maxDays,
+        acceleratedByTheaterDrop: true,
+      };
+    }
   }
 
   if (params.webEstimatedDate) {
-    return { predictedDigitalDate: params.webEstimatedDate, minDays, maxDays };
+    return {
+      predictedDigitalDate: params.webEstimatedDate,
+      minDays,
+      maxDays,
+      acceleratedByTheaterDrop: false,
+    };
   }
 
   if (!params.theatricalDate) {
-    return { predictedDigitalDate: null, minDays, maxDays };
+    return {
+      predictedDigitalDate: null,
+      minDays,
+      maxDays,
+      acceleratedByTheaterDrop: false,
+    };
   }
 
   const windowEndIso = addDaysIso(params.theatricalDate, maxDays);
@@ -1374,15 +1599,17 @@ function computePredictedWindow(params: {
   let predicted = snapToNearestTuesdayIso(midpointIso);
 
   if (predicted < params.currentDateIso && params.currentDateIso <= windowEndIso) {
-    const todayUtc = parseIsoUtc(params.currentDateIso);
-    const daysToNextTue = (2 - todayUtc.getUTCDay() + 7) % 7;
-    const nextTueIso = addDaysIso(params.currentDateIso, daysToNextTue);
     if (diffDaysIso(nextTueIso, windowEndIso) <= 2) {
       predicted = nextTueIso;
     }
   }
 
-  return { predictedDigitalDate: predicted, minDays, maxDays };
+  return {
+    predictedDigitalDate: predicted,
+    minDays,
+    maxDays,
+    acceleratedByTheaterDrop: false,
+  };
 }
 
 export async function lookupMovieDates(
@@ -1542,10 +1769,12 @@ export async function lookupMovieDates(
           theatricalDate = wikiTheatricalDate;
         } else if (
           wikiTheatricalDate &&
+          earliestLocationLabel &&
+          !PREMIERE_OR_FESTIVAL_KEYWORDS.test(earliestLocationLabel) &&
           diffDaysIso(theatricalDate, wikiTheatricalDate) > 0 &&
           diffDaysIso(theatricalDate, wikiTheatricalDate) <= 10
         ) {
-          // Use earliest global commercial date if within 10 days of US date
+          // Use earliest global commercial country release if within 10 days of US date
           theatricalDate = wikiTheatricalDate;
         }
       }
@@ -1582,10 +1811,12 @@ export async function lookupMovieDates(
     }
   }
 
-  // Run Wikidata + Apple TV Global Storefronts concurrently
-  const [wikidataRes, itunesRes] = await Promise.all([
+  // Run Wikidata + Apple TV Global Storefronts + Box Office Mojo Theater Tracking concurrently
+  const targetYearForBom = theatricalDate?.slice(0, 4) || knownYear || null;
+  const [wikidataRes, itunesRes, bomRes] = await Promise.all([
     wikibaseItem ? fetchWikidataReleaseSignals(wikibaseItem) : Promise.resolve(null),
     fetchGlobalItunesSignals(resolvedTitle),
+    fetchBoxOfficeMojoSignals(resolvedTitle, targetYearForBom, currentDateIso),
   ]);
 
   if (wikidataRes) {
@@ -1603,15 +1834,20 @@ export async function lookupMovieDates(
         studioLabel = wikidataRes.distributor.studioLabel;
       }
     }
-    if (wikidataRes.earliestCommercialIso) {
-      const gap = theatricalDate
-        ? diffDaysIso(theatricalDate, wikidataRes.earliestCommercialIso)
-        : 0;
-      if (!theatricalDate || (gap > 0 && gap <= 10)) {
-        theatricalDate = wikidataRes.earliestCommercialIso;
-        earliestLocationLabel = 'earliest global territory';
-      }
+    if (wikidataRes.earliestCommercialIso && !theatricalDate) {
+      theatricalDate = wikidataRes.earliestCommercialIso;
+      earliestLocationLabel = 'earliest global territory';
     }
+  }
+
+  if (bomRes?.grossInfo && (!bestGross || bomRes.grossInfo.millions > bestGross.millions)) {
+    bestGross = bomRes.grossInfo;
+  }
+  if (bomRes?.url) {
+    sources.push({
+      title: `Box Office Mojo: ${resolvedTitle}`,
+      uri: bomRes.url,
+    });
   }
 
   // Final fallback: infer distributor from WhenToStream tracking text or Apple TV artistName if still generic
@@ -1643,6 +1879,7 @@ export async function lookupMovieDates(
     confirmedDigitalDate = wtsRes.confirmedDigitalDate;
   }
 
+  let webEstimateIsVague = false;
   if (dvdRes?.digitalDate && !dvdRes.digitalIsPastOrConfirmed && !confirmedDigitalDate) {
     webEstimatedDate = dvdRes.digitalDate;
   }
@@ -1657,9 +1894,10 @@ export async function lookupMovieDates(
 
   if (!confirmedDigitalDate && !webEstimatedDate && wtsRes.estimatedDigitalDate) {
     webEstimatedDate = wtsRes.estimatedDigitalDate;
+    webEstimateIsVague = true;
   }
 
-  if (!dvdRes && wtsRes.sources.length === 0 && !bestWikiTitle && !itunesRes.source) {
+  if (!dvdRes && wtsRes.sources.length === 0 && !bestWikiTitle && !itunesRes.source && !bomRes) {
     const err = new Error(
       `No release listing found for "${cleanQuery}". You can still enter its theatrical date and studio manually below.`
     ) as Error & { statusCode?: number };
@@ -1667,17 +1905,40 @@ export async function lookupMovieDates(
     throw err;
   }
 
-  // Assess live theatrical performance from box office gross + tracking notes + time in theaters
+  // Assess live theatrical performance & theater drop signals
   let boxOfficeTier: 'blockbuster' | 'moderate' | 'indie' = bestGross?.tier ?? 'moderate';
   const trackText = `${wtsRes.trackingNote ?? ''} ${homeMediaSummary ?? ''}`.toLowerCase();
   const daysInTheaters = theatricalDate ? diffDaysIso(currentDateIso, theatricalDate) : 0;
 
-  if (
-    /\b(mostly out of theaters|disappeared from theaters|faded quickly|bombed|underperformed)\b/i.test(
+  const textSaysDropped =
+    /\b(mostly out of theaters|disappeared from theaters|losing (?:most|a lot of) theaters|dropped from (?:most )?theaters|exiting theaters|pulled from most theaters|faded quickly|bombed|underperformed)\b/i.test(
       trackText
-    )
+    );
+  const droppedFromMostTheaters = Boolean(bomRes?.droppedFromMostTheaters || textSaysDropped);
+  const holdBackSignal = /\b(pushing back|no sign of a pre-order|pushed a bit)\b/i.test(trackText);
+
+  const isSpecialtyOrMidTierDistributor = ['other', 'a24_neon', 'lionsgate', 'apple_amazon'].includes(
+    studioKey
+  );
+  if (
+    !droppedFromMostTheaters &&
+    isSpecialtyOrMidTierDistributor &&
+    bestGross &&
+    bestGross.millions >= 70
   ) {
-    if (!bestGross || bestGross.millions < 40) {
+    boxOfficeTier = 'blockbuster';
+  }
+
+  if (droppedFromMostTheaters) {
+    const bigHitStillWide = Boolean(
+      bestGross && bestGross.millions >= 100 && (bomRes?.latestTheaters ?? 0) > 1000
+    );
+    const finishedLongHitRun = Boolean(
+      bestGross &&
+        bestGross.millions >= 80 &&
+        (daysInTheaters > 50 || (bomRes?.latestWeekendNum ?? 0) >= 6)
+    );
+    if (!bigHitStillWide && !finishedLongHitRun) {
       boxOfficeTier = 'indie';
     }
   } else if (
@@ -1696,13 +1957,29 @@ export async function lookupMovieDates(
         ? 'Early PVOD pace'
         : 'Steady run';
 
+  let theaterDetail = '';
+  if (bomRes) {
+    if (bomRes.latestTheaters <= 500 && bomRes.peakTheaters >= 500) {
+      theaterDetail = `Out of most theaters (${bomRes.latestTheaters.toLocaleString()} left)`;
+    } else if (bomRes.droppedFromMostTheaters) {
+      theaterDetail = `Dropped ${bomRes.droppedPct}% of theaters (${bomRes.latestTheaters.toLocaleString()} left)`;
+    } else if (bomRes.losingScreens) {
+      const chg = bomRes.latestWeekChange < 0 ? `, ${bomRes.latestWeekChange.toLocaleString()}` : '';
+      theaterDetail = `Losing screens (${bomRes.latestTheaters.toLocaleString()} left${chg})`;
+    } else {
+      theaterDetail = `${bomRes.latestTheaters.toLocaleString()} theaters`;
+    }
+  }
+
   let performanceSummary: string;
-  if (bestGross) {
+  if (bestGross && theaterDetail) {
+    performanceSummary = `${bestGross.formatted} gross · ${theaterDetail}`;
+  } else if (bestGross) {
     performanceSummary = `${bestGross.formatted} theatrical gross · ${tierDescription}`;
-  } else if (
-    /\b(mostly out of theaters|disappeared from theaters)\b/i.test(trackText)
-  ) {
-    performanceSummary = 'Fading in theaters · Early PVOD likely';
+  } else if (theaterDetail) {
+    performanceSummary = `${theaterDetail} · ${tierDescription}`;
+  } else if (textSaysDropped) {
+    performanceSummary = 'Dropped from most theaters · Closer VOD likely';
   } else if (/\bexpanding slowly\b|\bexpanding\b/i.test(trackText)) {
     performanceSummary = 'Expanding in theaters · Holding pace';
   } else if (theatricalDate && daysInTheaters < 0) {
@@ -1713,17 +1990,57 @@ export async function lookupMovieDates(
     performanceSummary = tierDescription;
   }
 
+  const initialWebEstimateBeforeDrop = webEstimatedDate;
+
   const prediction = computePredictedWindow({
     studioKey,
     boxOfficeTier,
     theatricalDate,
     confirmedDigitalDate,
     webEstimatedDate,
+    webEstimateIsVague,
+    droppedFromMostTheaters,
+    holdBackSignal,
     currentDateIso,
   });
 
-  // Craft transparent explanation citing the authoritative sites checked
+  // Always compute what the model would have predicted before seeing any confirmed date or theater-drop shift
+  const preConfirmPrediction = computePredictedWindow({
+    studioKey,
+    boxOfficeTier,
+    theatricalDate,
+    confirmedDigitalDate: null,
+    webEstimatedDate: !confirmedDigitalDate ? initialWebEstimateBeforeDrop : null,
+    webEstimateIsVague,
+    droppedFromMostTheaters: confirmedDigitalDate ? false : droppedFromMostTheaters,
+    holdBackSignal,
+    currentDateIso: theatricalDate || currentDateIso,
+  });
+
+  const originalPredictedDate = confirmedDigitalDate
+    ? preConfirmPrediction.predictedDigitalDate
+    : initialWebEstimateBeforeDrop ||
+      preConfirmPrediction.predictedDigitalDate ||
+      prediction.predictedDigitalDate;
+
+  // Mirror theater-drop accelerated Tuesday date into webEstimatedDate so UI displays the closer target
+  if (
+    !confirmedDigitalDate &&
+    prediction.acceleratedByTheaterDrop &&
+    prediction.predictedDigitalDate
+  ) {
+    webEstimatedDate = prediction.predictedDigitalDate;
+  }
+
+  // Craft transparent explanation citing the authoritative sites checked & theater drop cues
   let note = '';
+  const theaterDropCue =
+    !confirmedDigitalDate && bomRes?.droppedFromMostTheaters
+      ? ` Dropped ${bomRes.droppedPct}% from peak theaters (${bomRes.latestTheaters.toLocaleString()} left) — digital release likely closer.`
+      : !confirmedDigitalDate && textSaysDropped
+        ? ' Mostly out of theaters — digital drop likely closer.'
+        : '';
+
   if (confirmedDigitalDate) {
     if (homeMediaSummary) {
       note = homeMediaSummary;
@@ -1738,9 +2055,13 @@ export async function lookupMovieDates(
     }
   } else if (webEstimatedDate) {
     const trackerName =
-      dvdRes?.digitalDate === webEstimatedDate ? 'DVDReleaseDates' : 'WhenToStream';
-    const extraDetail = wtsRes.trackingNote ? ` ${wtsRes.trackingNote}` : '';
-    note = `Best predicted digital date: ${formatReadableIso(webEstimatedDate)} via ${trackerName}${wtsRes.estimatePhrase ? ` (${wtsRes.estimatePhrase})` : ''}.${extraDetail}`.slice(
+      prediction.acceleratedByTheaterDrop
+        ? 'Box Office Mojo & studio window'
+        : dvdRes?.digitalDate === webEstimatedDate
+          ? 'DVDReleaseDates'
+          : 'WhenToStream';
+    const extraDetail = theaterDropCue || (wtsRes.trackingNote ? ` ${wtsRes.trackingNote}` : '');
+    note = `Best predicted digital date: ${formatReadableIso(webEstimatedDate)} via ${trackerName}${!prediction.acceleratedByTheaterDrop && wtsRes.estimatePhrase ? ` (${wtsRes.estimatePhrase})` : ''}.${extraDetail}`.slice(
       0,
       300
     );
@@ -1751,7 +2072,8 @@ export async function lookupMovieDates(
         : theatricalDate
           ? ` from theaters ${formatReadableIso(theatricalDate)}`
           : '';
-    note = `Best predicted digital date: ${formatReadableIso(prediction.predictedDigitalDate)} (${prediction.minDays}–${prediction.maxDays}d ${studioLabel} window${territoryNote}).${wtsRes.trackingNote ? ` ${wtsRes.trackingNote}` : ''}`.slice(
+    const extraDetail = theaterDropCue || (wtsRes.trackingNote ? ` ${wtsRes.trackingNote}` : '');
+    note = `Best predicted digital date: ${formatReadableIso(prediction.predictedDigitalDate)} (${prediction.minDays}–${prediction.maxDays}d ${studioLabel} window${territoryNote}).${extraDetail}`.slice(
       0,
       300
     );
@@ -1776,6 +2098,7 @@ export async function lookupMovieDates(
     theatricalDate,
     confirmedDigitalDate,
     webEstimatedDate,
+    originalPredictedDate,
     predictedDigitalDate: prediction.predictedDigitalDate,
     customWindowMinDays: null,
     customWindowMaxDays: null,
